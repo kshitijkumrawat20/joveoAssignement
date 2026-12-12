@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage
@@ -12,6 +13,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.store.base import BaseStore
 from langgraph.store.memory import InMemoryStore
 from langgraph.types import Send
+from PIL import Image, ImageDraw, ImageFont
 
 from app.agents.nodes import (
     GraphDeps,
@@ -32,8 +34,12 @@ from app.agents.nodes import (
     make_validate_brief_node,
 )
 from app.config import Settings
+from app.logging_config import get_logger
 from app.schemas.agent_state import ScoutState
 from app.schemas.job import JobPosting
+
+logger = get_logger(__name__)
+DEFAULT_GRAPH_IMAGE_PATH = Path("docs/scout_graph.png")
 
 
 def route_after_assess_request(state: dict[str, Any]) -> str:
@@ -159,6 +165,8 @@ def build_scout_graph(
     *,
     checkpointer: BaseCheckpointSaver | None = None,
     store: BaseStore | None = None,
+    save_image_if_missing: bool = True,
+    graph_image_path: str | Path = DEFAULT_GRAPH_IMAGE_PATH,
 ):
     """Compile the explicit TalentScout StateGraph with checkpointing and preference store."""
     runtime_deps = deps or GraphDeps()
@@ -245,7 +253,10 @@ def build_scout_graph(
         },
     )
 
-    return builder.compile(checkpointer=cp, store=mem_store)
+    compiled = builder.compile(checkpointer=cp, store=mem_store)
+    if save_image_if_missing:
+        save_graph_image_if_missing(compiled, output_path=graph_image_path)
+    return compiled
 
 
 def get_graph_mermaid(graph=None) -> str:

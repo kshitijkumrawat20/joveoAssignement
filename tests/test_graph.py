@@ -274,3 +274,33 @@ def test_long_term_memory_preferences_persist_across_threads() -> None:
 
     reset_prefs = svc.reset_preferences("csm_alice")
     assert reset_prefs.enable_plan_approval is None
+
+
+def test_graph_image_saved_once_when_missing_and_skipped_when_present(
+    tmp_path, monkeypatch
+) -> None:
+    from app.agents.scout_agent import build_scout_graph
+
+    img_path = tmp_path / "scout_graph.png"
+    calls = {"n": 0}
+
+    class FakeDrawableGraph:
+        def draw_mermaid_png(self, **kwargs):
+            calls["n"] += 1
+            return b"\x89PNG\r\n\x1a\nfake-png"
+
+    compiled = build_scout_graph(save_image_if_missing=False)
+    monkeypatch.setattr(compiled, "get_graph", lambda: FakeDrawableGraph())
+
+    from app.agents.scout_agent import save_graph_image_if_missing
+
+    # First time: file does not exist -> saves it
+    saved = save_graph_image_if_missing(compiled, output_path=img_path)
+    assert saved == img_path
+    assert img_path.exists()
+    assert calls["n"] == 1
+
+    # Second time: file already exists -> skips regeneration
+    saved_again = save_graph_image_if_missing(compiled, output_path=img_path)
+    assert saved_again == img_path
+    assert calls["n"] == 1
