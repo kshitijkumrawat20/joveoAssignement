@@ -2,16 +2,21 @@
 
 TalentScout AI converts natural-language hiring requests into evidence-backed talent market briefs using an explicit LangGraph `StateGraph`, LangChain structured outputs and tool calling, real job advertisements from the Adzuna Jobs API, and deterministic market statistics.
 
-## Features
+## Architecture
 
-- **Explicit LangGraph StateGraph**: Visible conditional routing for ambiguity detection, optional plan approval, tool calling, bounded search broadening, parallel batch analysis (`Send`), and brief validation.
-- **Genuine Human-in-the-Loop (HITL)**: Uses LangGraph `interrupt()` and `Command(resume=...)` backed by `InMemorySaver` to pause and resume the same `thread_id` before any external jobs API request occurs.
-- **Real Tool Calling**: LLM invokes a bounded `@tool` (`search_jobs`) backed by `AdzunaClient` (`httpx`) with retry/backoff, secret redaction, and host allowlisting.
-- **Deterministic Analytics Engine**: Deduplication by provider ID and conservative description fingerprints, pooled compensation percentile calculation, alias-normalized skill frequencies, and heuristic confidence scoring are computed in Python.
-- **Validated Structured Outputs**: Generates consistent JSON and Markdown `MarketBrief` artifacts from the same Pydantic v2 model, rejecting ungrounded numbers or fabricated posting IDs.
-- **FastAPI + Streamlit + CLI + Cross-Thread Preferences**: REST API, lightweight Streamlit UI, terminal CLI, and optional `InMemoryStore` user preferences.
+The codebase follows a clean layer-based FastAPI + LangGraph structure:
 
-## Compiled Graph Architecture
+- `app/main.py`: FastAPI entry point, CORS, request logging middleware, `/health`, and `/api/v1` router registration.
+- `app/config.py` & `app/logging_config.py`: Centralized `Settings`, `get_chat_model()`, and secret-redacting logging.
+- `app/agents/`: Explicit `StateGraph` (`scout_agent.py`), focused node functions (`nodes.py`), and centralized prompts (`prompts.py`).
+- `app/schemas/`: Typed graph state (`agent_state.py`) and Pydantic v2 models (`hiring.py`, `job.py`, `market_brief.py`).
+- `app/services/`: Graph lifecycle & HITL manager (`scout_service.py`), deterministic market aggregation (`market_analysis.py`), and brief validation/rendering (`report_service.py`).
+- `app/tools/`: Bounded Adzuna API client and `@tool` wrapper (`adzuna_tools.py`).
+- `app/utils/`: Pure salary normalization (`salary.py`) and skill alias aggregation (`skills.py`).
+- `app/api/v1/endpoints/`: Versioned FastAPI routers (`scout.py`, `preferences.py`).
+- `app/frontend/`: Independent Streamlit UI (`streamlit_app.py`) communicating over HTTP via `api_client.py`.
+
+## Compiled Graph Diagram
 
 Generated directly from `build_scout_graph().get_graph().draw_mermaid()`:
 
@@ -59,17 +64,7 @@ graph TD;
 	validate_brief -.-> generate_brief;
 ```
 
-### Key Nodes & State
-
-- `intake` & `assess_request`: Extracts structured `HiringRequest` fields (`normalized_role`, `location`, `country_code`, `seniority`, `work_arrangement`, `preferred_currency`) and routes ambiguous inputs to `clarify_request` (max `MAX_CLARIFICATION_ROUNDS` rounds, terminating at `needs_input` if still vague).
-- `clarify_request`: Calls LangGraph `interrupt()` with 1–3 targeted questions; resumes on the same `thread_id`.
-- `plan_search` & `optional_plan_approval`: Builds a `SearchPlan` and optionally pauses for user approval, editing, or cancellation (`ENABLE_PLAN_APPROVAL=true`).
-- `fetch_agent` & `execute_tools`: Model emits `search_jobs` tool calls; `execute_tools` validates arguments, executes `AdzunaClient`, stores full `JobPosting` objects in `ScoutState["raw_postings"]`, and returns compact summaries in `ToolMessage.content`.
-- `process_postings`, `assess_posting_count`, `broaden_search`: Deduplicates and filters postings; triggers up to `MAX_SEARCH_RETRIES` (default `2`) broadening rounds if relevant postings fall below `MIN_RELEVANT_POSTINGS`.
-- `dispatch_analysis` & `analyze_batch`: Fans out batches (`BATCH_SIZE`, `MAX_BATCH_CHARS`) in parallel using LangGraph `Send` and merges results by `batch_id`.
-- `aggregate_results`, `generate_brief`, `validate_brief`: Computes deterministic stats, outlook, and confidence; generates narrative; validates posting IDs, confidence tags, and salary bounds with bounded retries and deterministic fallback.
-
-## Installation (uv)
+## Installation (`uv`)
 
 Requires Python 3.12 and [`uv`](https://docs.astral.sh/uv/).
 
@@ -81,14 +76,14 @@ uv sync --locked
 
 Copy `.env.example` to `.env` and set:
 
-- `GOOGLE_API_KEY`: Google Gemini API key (`LLM_MODEL` defaults to `gemini-2.5-flash`).
+- `GOOGLE_API_KEY`: Google Gemini API key (`LLM_MODEL` defaults to `gemini-3.5-flash`).
 - `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`: Credentials from the [Adzuna Developer Portal](https://developer.adzuna.com/).
 
 Key environment variables (see [`.env.example`](.env.example)):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `LLM_PROVIDER` / `LLM_MODEL` | `google` / `gemini-2.5-flash` | Chat model configuration |
+| `LLM_PROVIDER` / `LLM_MODEL` | `google` / `gemini-3.5-flash` | Chat model configuration |
 | `TARGET_POSTINGS` | `100` | Target raw postings per search run |
 | `MIN_RELEVANT_POSTINGS` | `30` | Threshold below which broadening triggers |
 | `MAX_SEARCH_RETRIES` | `2` | Maximum broadening attempts after initial search |
@@ -100,26 +95,33 @@ Key environment variables (see [`.env.example`](.env.example)):
 
 ## Running the Application
 
-**FastAPI backend:**
+**1. Start the FastAPI backend:**
 ```bash
-uv run uvicorn scout.api:app --reload
+uv run uvicorn app.main:app --reload
 ```
 
-**Streamlit UI (in-process by default, or set `SCOUT_API_URL=http://localhost:8000`):**
+**2. Start the Streamlit frontend (in a second terminal):**
 ```bash
-uv run streamlit run app.py
+uv run streamlit run app/frontend/streamlit_app.py
 ```
 
-**CLI:**
-```bash
-uv run python -m scout.cli "Data Analyst, Bangalore" --json-out brief.json --md-out brief.md
-uv run python -m scout.cli --mermaid
-```
+By default `ScoutApiClient` connects to `http://localhost:8000` (configurable via `SCOUT_API_URL`).
 
 **Docker Compose:**
 ```bash
 docker compose up --build
 ```
+
+## API Endpoints (`/api/v1`)
+
+- `GET /health`
+- `GET /api/v1/graph`
+- `POST /api/v1/runs`
+- `GET /api/v1/runs/{thread_id}`
+- `POST /api/v1/runs/{thread_id}/resume`
+- `GET /api/v1/runs/{thread_id}/brief`
+- `GET /api/v1/runs/{thread_id}/brief.md`
+- `GET / PUT / DELETE /api/v1/preferences/{user_id}`
 
 ## Testing & Quality Checks
 
@@ -131,25 +133,15 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-Opt-in live smoke test (requires real `.env` credentials):
+Opt-in live smoke test and sample capture (requires `.env` credentials):
 ```bash
 uv run pytest -m live -q
+uv run python -m scripts.capture_samples
 ```
 
-## Methodologies
+## Methodologies & Limitations
 
-- **Confidence Heuristics**:
-  - Demand & Skills: `High` (`>= 60` postings, `>= 80%` analysis coverage, `<= 10%` failed batches), `Medium` (`>= 20`), `Low` (`< 20` or materially incomplete).
-  - Compensation: `High` (`>= 30` usable employer-disclosed salaries, `>= 25%` disclosure rate), `Medium` (`>= 10`), `Low` (`< 10`).
-- **Salary Normalization**: Annual, monthly (`* 12`), weekly (`* 52`), and full-time hourly (`* 2080`, excluding part-time/contract) midpoints are pooled in the target currency. Provider-predicted salaries, invalid ranges, and currencies without explicit `FX_RATES_JSON` entries are excluded and disclosed.
-- **Hiring Outlook**: Directional posting-side proxy (`Favourable`, `Competitive`, `Hard to fill`) derived from unique relevant postings, distinct employers, and multi-skill concentration. Defaults to `Competitive` (`Low` confidence) when evidence is insufficient.
-
-## Sample Runs
-
-See [`samples/README.md`](samples/README.md). Live sample runs (`samples/clear_request/` and `samples/ambiguous_request/`) are pending live API credentials in this environment; synthetic offline fixtures are kept separately under [`tests/fixtures/`](tests/fixtures/).
-
-## Known Limitations
-
-- `InMemorySaver` checkpoints and `InMemoryStore` preferences are lost when the server process restarts.
-- Adzuna postings reflect advertised employer demand, not active candidate supply or time-to-hire.
-- Single-process in-memory locking is suited for local/demo assessment usage rather than multi-tenant production deployment without authentication, rate limiting, and persistent database backing.
+- **Confidence Heuristics**: Demand/Skills `High` (`>= 60` postings, `>= 80%` coverage, `<= 10%` failed batches), `Medium` (`>= 20`), `Low` (`< 20`); Compensation `High` (`>= 30` usable employer-disclosed salaries, `>= 25%` disclosure rate), `Medium` (`>= 10`), `Low` (`< 10`).
+- **Salary Normalization**: Annual, monthly (`* 12`), weekly (`* 52`), and full-time hourly (`* 2080`) midpoints are pooled in target currency; predicted salaries and unconfigured FX currencies are excluded and disclosed.
+- **Hiring Outlook**: Directional posting-side proxy (`Favourable`, `Competitive`, `Hard to fill`) with explicit supply-blindness disclosure.
+- **Persistence**: `InMemorySaver` and `InMemoryStore` reset on backend restart. See [`samples/README.md`](samples/README.md) regarding pending live sample runs.

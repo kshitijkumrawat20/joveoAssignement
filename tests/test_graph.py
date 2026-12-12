@@ -8,9 +8,10 @@ from typing import Any
 import httpx
 from langchain_core.messages import AIMessage, BaseMessage
 
-from scout.nodes import GraphDeps
-from scout.schemas import BatchExtractionOutput, PostingExtraction, UserPreferences
-from scout.service import ScoutService
+from app.agents.nodes import GraphDeps
+from app.schemas.hiring import UserPreferences
+from app.schemas.job import BatchExtractionOutput, PostingExtraction
+from app.services.scout_service import ScoutService
 from tests.conftest import (
     FakeChatModel,
     default_structured_handler,
@@ -71,8 +72,7 @@ def test_insufficient_postings_triggers_at_most_two_broadening_retries() -> None
         )
 
     def tool_handler(messages: list[BaseMessage]) -> AIMessage:
-        last = messages[-1]
-        if last.type == "tool":
+        if messages[-1].type == "tool":
             return AIMessage(content="Search turn done.")
         return AIMessage(
             content="",
@@ -102,7 +102,6 @@ def test_insufficient_postings_triggers_at_most_two_broadening_retries() -> None
     view = svc.start_run(raw_request="Data Analyst, Bangalore")
 
     assert view.final_brief is not None
-    # Initial search + 2 broadening retries = 3 total API calls
     assert call_counter["count"] == 3
     assert len(view.final_brief.run_notes.search_attempts) == 3
 
@@ -143,7 +142,6 @@ def test_over_200_postings_batching_parallel_aggregation_and_failed_batch_report
     def http_handler(request: httpx.Request) -> httpx.Response:
         page_counter["page"] += 1
         p = page_counter["page"]
-        # Return 45 unique postings per page across 5 pages = 225 postings (> 200)
         return httpx.Response(
             200,
             json={
@@ -159,7 +157,6 @@ def test_over_200_postings_batching_parallel_aggregation_and_failed_batch_report
 
     def tool_handler(messages: list[BaseMessage]) -> AIMessage:
         if messages[-1].type == "tool":
-            # Stop after 5 pages (225 postings)
             if page_counter["page"] >= 5:
                 return AIMessage(content="All 5 pages retrieved.")
             next_page = page_counter["page"] + 1
@@ -237,11 +234,9 @@ def test_over_200_postings_batching_parallel_aggregation_and_failed_batch_report
     assert view.status == "completed_with_warnings"
     assert view.final_brief is not None
     stats = view.final_brief.statistics
-    # 225 postings at batch_size=40 -> 6 batches
     assert stats.total_batches_count == 6
     assert stats.failed_batches_count == 1
     assert stats.demand.unique_relevant_count == 225
-    # 1 batch of 40 failed -> 185 successfully analyzed
     assert stats.demand.analyzed_relevant_count == 185
     assert any("failed" in w.lower() for w in view.final_brief.run_notes.failures_and_warnings)
 
@@ -275,7 +270,6 @@ def test_long_term_memory_preferences_persist_across_threads() -> None:
     )
 
     view = svc.start_run(raw_request="Data Analyst, Bangalore", user_id="csm_alice")
-    # Saved enable_plan_approval=True should apply to a fresh thread for csm_alice
     assert view.status == "awaiting_plan_approval"
 
     reset_prefs = svc.reset_preferences("csm_alice")

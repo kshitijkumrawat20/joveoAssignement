@@ -10,26 +10,24 @@ import pytest
 from langchain_core.messages import BaseMessage
 from pydantic import ValidationError
 
-from scout.nodes import GraphDeps
-from scout.reporting import (
-    render_brief_json,
-    render_brief_markdown,
-    validate_narrative_against_evidence,
-)
-from scout.schemas import (
-    BatchExtractionOutput,
+from app.agents.nodes import GraphDeps
+from app.schemas.job import BatchExtractionOutput, JobPosting, PostingExtraction
+from app.schemas.market_brief import (
     BriefNarrative,
     CompensationStats,
     DemandStats,
     EvidenceReference,
     HiringOutlook,
-    JobPosting,
     MarketInsight,
     MarketStatistics,
-    PostingExtraction,
     Recommendations,
 )
-from scout.service import ScoutService
+from app.services.report_service import (
+    render_brief_json,
+    render_brief_markdown,
+    validate_narrative_against_evidence,
+)
+from app.services.scout_service import ScoutService
 from tests.conftest import (
     FakeChatModel,
     default_structured_handler,
@@ -102,8 +100,8 @@ def test_validation_rejects_unknown_posting_ids_and_unsupported_salary() -> None
             MarketInsight(
                 dimension="demand",
                 finding="Demand insight.",
-                confidence="High",  # disagrees with calculated Low
-                supporting_postings=10,  # exceeds denominator 5
+                confidence="High",
+                supporting_postings=10,
                 denominator=5,
                 evidence=[EvidenceReference(posting_id="fabricated:999")],
             )
@@ -185,7 +183,6 @@ def test_json_and_markdown_reports_stay_consistent() -> None:
     view = svc.start_run(raw_request="Data Analyst, Bangalore")
     assert view.final_brief is not None
 
-    # Prompt injection defense verified in system prompt and salary stayed realistic
     assert any("untrusted external text" in p.lower() for p in captured_prompts)
     assert view.final_brief.statistics.compensation.median == 1000000.0
 

@@ -9,10 +9,10 @@ import logging
 import httpx
 from fastapi.testclient import TestClient
 
-from scout.api import create_app
-from scout.logging_config import SecretRedactingFilter, configure_logging
-from scout.nodes import GraphDeps
-from scout.service import ScoutService
+from app.agents.nodes import GraphDeps
+from app.logging_config import SecretRedactingFilter, setup_logging
+from app.main import create_app
+from app.services.scout_service import ScoutService
 from tests.conftest import (
     FakeChatModel,
     make_adzuna_results,
@@ -24,7 +24,7 @@ from tests.conftest import (
 def test_secret_redacting_filter_masks_credentials() -> None:
     flt = SecretRedactingFilter(["secret-google-123", "secret-adzuna-456"])
     record = logging.LogRecord(
-        name="scout.test",
+        name="app.test",
         level=logging.INFO,
         pathname=__file__,
         lineno=1,
@@ -39,7 +39,7 @@ def test_secret_redacting_filter_masks_credentials() -> None:
     assert "***" in rendered
 
 
-def test_configure_logging_json_format_and_secret_redaction() -> None:
+def test_setup_logging_json_format_and_secret_redaction() -> None:
     settings = make_test_settings(
         google_api_key="my-secret-google",
         adzuna_app_id="my-secret-id",
@@ -48,12 +48,11 @@ def test_configure_logging_json_format_and_secret_redaction() -> None:
         log_format="json",
     )
     buf = io.StringIO()
-    logger = configure_logging(settings)
-    # Redirect the configured handler's stream to buffer for deterministic assertion
+    logger = setup_logging(settings)
     handler = logger.handlers[-1]
     handler.setStream(buf)  # type: ignore[attr-defined]
 
-    test_logger = logging.getLogger("scout.logging_test")
+    test_logger = logging.getLogger("app.logging_test")
     test_logger.info("Attempted call with my-secret-google and my-secret-key")
 
     output = buf.getvalue().strip()
@@ -83,15 +82,15 @@ def test_backend_emits_api_service_node_and_adzuna_logs(caplog) -> None:
             adzuna_client=make_mock_adzuna_client(settings, http_handler),
         )
     )
-    app = create_app(svc)
-    client = TestClient(app)
+    fastapi_app = create_app(svc)
+    client = TestClient(fastapi_app)
 
-    with caplog.at_level(logging.INFO, logger="scout"):
-        resp = client.post("/runs", json={"request": "Data Analyst, Bangalore"})
+    with caplog.at_level(logging.INFO, logger="app"):
+        resp = client.post("/api/v1/runs", json={"request": "Data Analyst, Bangalore"})
         assert resp.status_code == 200
 
     messages = [rec.getMessage() for rec in caplog.records]
-    assert any("HTTP POST /runs -> 200" in m for m in messages)
+    assert any("HTTP POST /api/v1/runs -> 200" in m for m in messages)
     assert any("Starting run thread_id=" in m for m in messages)
     assert any("Node intake:" in m for m in messages)
     assert any("Adzuna search request:" in m for m in messages)

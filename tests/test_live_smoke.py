@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from scout.config import Settings
-from scout.nodes import GraphDeps
-from scout.reporting import render_brief_json, render_brief_markdown
-from scout.service import ScoutService
+from app.agents.nodes import GraphDeps
+from app.config import Settings
+from app.services.report_service import render_brief_json, render_brief_markdown
+from app.services.scout_service import ScoutService
 
 
 @pytest.mark.live
@@ -23,7 +23,6 @@ def test_live_smoke_hitl_and_real_adzuna() -> None:
 
     svc = ScoutService(deps=GraphDeps(settings=settings))
 
-    # Ambiguous request -> real interrupt -> same-thread resume
     paused = svc.start_run(raw_request="Engineer, Texas")
     assert paused.status == "awaiting_clarification"
 

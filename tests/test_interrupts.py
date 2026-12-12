@@ -1,13 +1,13 @@
-"""Tests for genuine LangGraph interrupt() clarification, plan approval, and FastAPI resume."""
+"""Tests for genuine LangGraph interrupt() clarification, plan approval, and /api/v1 endpoints."""
 
 from __future__ import annotations
 
 import httpx
 from fastapi.testclient import TestClient
 
-from scout.api import create_app
-from scout.nodes import GraphDeps
-from scout.service import ScoutService
+from app.agents.nodes import GraphDeps
+from app.main import create_app
+from app.services.scout_service import ScoutService
 from tests.conftest import (
     FakeChatModel,
     make_adzuna_results,
@@ -44,7 +44,6 @@ def test_ambiguous_request_interrupts_before_any_api_call_and_resumes_same_threa
     assert paused.status == "awaiting_clarification"
     assert paused.pending_interrupt is not None
     assert len(paused.pending_interrupt["questions"]) == 3
-    # Critical: zero jobs API calls before clarification resolves
     assert api_calls == []
 
     resumed = svc.resume_run(
@@ -137,14 +136,12 @@ def test_optional_plan_approval_edit_and_cancel() -> None:
         )
     )
 
-    # Cancel prevents API requests
     p_cancel = svc.start_run(raw_request="Data Analyst, Bangalore")
     assert p_cancel.status == "awaiting_plan_approval"
     cancelled = svc.resume_run(p_cancel.thread_id, {"action": "cancel"})
     assert cancelled.status == "cancelled"
     assert api_calls == []
 
-    # Edit updates search plan before fetching
     p_edit = svc.start_run(raw_request="Data Analyst, Bangalore")
     assert p_edit.status == "awaiting_plan_approval"
     completed = svc.resume_run(
@@ -162,7 +159,7 @@ def test_optional_plan_approval_edit_and_cancel() -> None:
     assert completed.search_plan.revision == 2
 
 
-def test_fastapi_endpoints_and_invalid_resume_conflict() -> None:
+def test_fastapi_v1_endpoints_and_invalid_resume_conflict() -> None:
     settings = make_test_settings(min_relevant_postings=2)
 
     def http_handler(request: httpx.Request) -> httpx.Response:
@@ -183,34 +180,81 @@ def test_fastapi_endpoints_and_invalid_resume_conflict() -> None:
             adzuna_client=make_mock_adzuna_client(settings, http_handler),
         )
     )
-    app = create_app(svc)
-    client = TestClient(app)
+    fastapi_app = create_app(svc)
+    client = TestClient(fastapi_app)
 
     assert client.get("/health").status_code == 200
-    assert (
-        "StateGraph" in client.get("/graph").json()["mermaid"]
-        or "intake" in client.get("/graph").json()["mermaid"]
-    )
+    assert "intake" in client.get("/api/v1/graph").json()["mermaid"]
 
-    start_resp = client.post("/runs", json={"request": "Engineer, Texas"})
+    start_resp = client.post("/api/v1/runs", json={"request": "Engineer, Texas"})
     assert start_resp.status_code == 200
     data = start_resp.json()
     tid = data["thread_id"]
     assert data["status"] == "awaiting_clarification"
 
+    assert client.get(f"/api/v1/runs/{tid}").status_code == 200
+
     resume_resp = client.post(
-        f"/runs/{tid}/resume",
+        f"/api/v1/runs/{tid}/resume",
         json={"resume": {"answers": ["Software Engineer", "Austin, Texas", "Mid-level"]}},
     )
     assert resume_resp.status_code == 200
     assert resume_resp.json()["status"] == "completed"
 
-    # Resuming an already completed thread should return 409 Conflict
-    conflict_resp = client.post(f"/runs/{tid}/resume", json={"resume": {"answers": ["again"]}})
+    conflict_resp = client.post(
+        f"/api/v1/runs/{tid}/resume", json={"resume": {"answers": ["again"]}}
+    )
     assert conflict_resp.status_code == 409
 
-    brief_json = client.get(f"/runs/{tid}/brief")
-    brief_md = client.get(f"/runs/{tid}/brief.md")
+    brief_json = client.get(f"/api/v1/runs/{tid}/brief")
+    brief_md = client.get(f"/api/v1/runs/{tid}/brief.md")
     assert brief_json.status_code == 200
     assert brief_md.status_code == 200
     assert "Talent Market Brief" in brief_md.text
+
+    pref_put = client.put("/api/v1/preferences/test_user", json={"default_currency": "GBP"})
+    assert pref_put.status_code == 200
+    assert client.get("/api/v1/preferences/test_user").json()["default_currency"] == "GBP"
+    assert client.delete("/api/v1/preferences/test_user").json()["default_currency"] is None
+
+
+def test_frontend_api_client_uses_v1_endpoints(monkeypatch) -> None:
+    from app.frontend.api_client import ScoutApiClient
+
+    settings = make_test_settings(min_relevant_postings=2)
+
+    def adzuna_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "count": 4,
+                "results": make_adzuna_results(4, title="Data Analyst", location="Bangalore"),
+            },
+        )
+
+    svc = ScoutService(
+        deps=GraphDeps(
+            settings=settings,
+            chat_model=FakeChatModel(),
+            adzuna_client=make_mock_adzuna_client(settings, adzuna_handler),
+        )
+    )
+    test_client = TestClient(create_app(svc))
+
+    def fake_request(method: str, url: str, **kwargs):
+        path = url.replace("http://localhost:8000", "")
+        return test_client.request(
+            method, path, **{k: v for k, v in kwargs.items() if k != "timeout"}
+        )
+
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: fake_request("GET", url, **kw))
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: fake_request("POST", url, **kw))
+    monkeypatch.setattr(httpx, "put", lambda url, **kw: fake_request("PUT", url, **kw))
+    monkeypatch.setattr(httpx, "delete", lambda url, **kw: fake_request("DELETE", url, **kw))
+
+    api_client = ScoutApiClient("http://localhost:8000")
+    assert api_client.health() == {"status": "ok"}
+    run = api_client.start_run({"request": "Data Analyst, Bangalore"})
+    assert run["status"] == "completed"
+    md = api_client.get_brief_markdown(run["thread_id"])
+    assert "Talent Market Brief" in md

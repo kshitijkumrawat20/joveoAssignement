@@ -8,18 +8,16 @@ from typing import Any
 import httpx
 from langchain_core.messages import AIMessage, BaseMessage
 
-from scout.config import Settings
-from scout.schemas import (
-    BatchExtractionOutput,
+from app.config import Settings
+from app.schemas.hiring import IntakeAssessment, SearchPlan
+from app.schemas.job import BatchExtractionOutput, PostingExtraction
+from app.schemas.market_brief import (
     BriefNarrative,
     EvidenceReference,
-    IntakeAssessment,
     MarketInsight,
-    PostingExtraction,
     Recommendations,
-    SearchPlan,
 )
-from scout.tools.adzuna import AdzunaClient
+from app.tools.adzuna_tools import AdzunaClient
 
 
 class FakeStructuredRunnable:
@@ -122,10 +120,7 @@ def default_structured_handler(schema: type[Any], messages: list[BaseMessage]) -
         )
 
     if schema is SearchPlan:
-        # Extract role & location from prompt text
-        role = "Data Analyst"
-        location = "Bangalore"
-        country = "in"
+        role, location, country = "Data Analyst", "Bangalore", "in"
         for line in content.splitlines():
             if line.startswith("Primary role:"):
                 role = line.split(":", 1)[1].strip()
@@ -151,15 +146,16 @@ def default_structured_handler(schema: type[Any], messages: list[BaseMessage]) -
         extractions: list[PostingExtraction] = []
         for item in items:
             desc = str(item.get("untrusted_job_description") or "").lower()
-            req_skills = []
-            if "sql" in desc:
-                req_skills.append("SQL")
-            if "python" in desc:
-                req_skills.append("Python")
-            if "tableau" in desc:
-                req_skills.append("Tableau")
-            if "postgres" in desc:
-                req_skills.append("Postgres")
+            req_skills = [
+                skill
+                for token, skill in (
+                    ("sql", "SQL"),
+                    ("python", "Python"),
+                    ("tableau", "Tableau"),
+                    ("postgres", "Postgres"),
+                )
+                if token in desc
+            ]
             pref_skills = ["AWS"] if "aws" in desc else []
             extractions.append(
                 PostingExtraction(
@@ -231,9 +227,11 @@ def default_structured_handler(schema: type[Any], messages: list[BaseMessage]) -
                 if comp["usable_disclosed_count"] > 0
                 else None,
                 salary_period="annual" if comp["usable_disclosed_count"] > 0 else None,
-                salary_rationale="Based on observed disclosed salary range."
-                if comp["usable_disclosed_count"] > 0
-                else "Insufficient employer-disclosed salary records.",
+                salary_rationale=(
+                    "Based on observed disclosed salary range."
+                    if comp["usable_disclosed_count"] > 0
+                    else "Insufficient employer-disclosed salary records."
+                ),
                 top_skills_to_lead=top_skills,
                 recruiting_recommendations=["Lead with top verified technical skills."],
             ),
@@ -248,16 +246,11 @@ def default_tool_handler(messages: list[BaseMessage]) -> AIMessage:
     if last.type == "tool":
         return AIMessage(content="Finished fetching job postings.")
 
-    # Parse SearchPlan from the latest HumanMessage
     text = str(last.content)
-    title = "Data Analyst"
-    location = "Bangalore"
-    country = "in"
-    max_days = 30
+    title, location, country, max_days = "Data Analyst", "Bangalore", "in", 30
     if "{" in text:
         try:
-            plan_json = text[text.index("{") : text.rindex("}") + 1]
-            plan = json.loads(plan_json)
+            plan = json.loads(text[text.index("{") : text.rindex("}") + 1])
             title = plan.get("primary_title", title)
             location = plan.get("location", location)
             country = plan.get("country_code", country)
@@ -334,11 +327,9 @@ def make_adzuna_results(
     return rows
 
 
-def make_mock_adzuna_client(
-    settings: Settings,
-    handler: Any,
-) -> AdzunaClient:
+def make_mock_adzuna_client(settings: Settings, handler: Any) -> AdzunaClient:
     """Create an AdzunaClient backed by httpx.MockTransport."""
     transport = httpx.MockTransport(handler)
-    http_client = httpx.Client(transport=transport)
-    return AdzunaClient(settings, http_client=http_client, sleep_fn=lambda _: None)
+    return AdzunaClient(
+        settings, http_client=httpx.Client(transport=transport), sleep_fn=lambda _: None
+    )

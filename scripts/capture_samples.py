@@ -6,9 +6,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from scout.config import get_settings
-from scout.reporting import render_brief_json, render_brief_markdown
-from scout.service import RunStateView, ScoutService
+from app.config import get_settings
+from app.schemas.market_brief import RunStateView
+from app.services.report_service import render_brief_json, render_brief_markdown
+from app.services.scout_service import ScoutService
 
 
 def _write_sample_bundle(
@@ -60,7 +61,6 @@ def _write_sample_bundle(
     (out_dir / "brief.json").write_text(render_brief_json(brief), encoding="utf-8")
     (out_dir / "brief.md").write_text(render_brief_markdown(brief), encoding="utf-8")
 
-    # Preserve traceable evidence metadata without redistributing full raw descriptions
     evidence_items: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     for insight in brief.insights:
@@ -88,12 +88,10 @@ def main() -> int:
     svc = ScoutService(settings=settings)
     base = Path("samples")
 
-    # Sample 1: clear request
     req1 = {"request": "Data Analyst, Bangalore"}
     view1 = svc.start_run(raw_request=req1["request"])
     _write_sample_bundle(base / "clear_request", view1, req1)
 
-    # Sample 2: ambiguous request + documented answers
     req2 = {
         "request": "Engineer, Texas",
         "documented_answers": ["Software Engineer.", "Austin, Texas.", "Mid-level."],

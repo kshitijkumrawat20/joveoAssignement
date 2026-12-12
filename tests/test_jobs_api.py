@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from scout.tools.adzuna import AdzunaAuthError, AdzunaClient, AdzunaRequestError
+from app.tools.adzuna_tools import AdzunaAuthError, AdzunaClient, AdzunaRequestError
 from tests.conftest import make_adzuna_results, make_mock_adzuna_client, make_test_settings
 
 
@@ -44,7 +44,7 @@ def test_adzuna_500_exhausts_retries_gracefully() -> None:
     client = make_mock_adzuna_client(settings, handler)
     postings, attempt = client.search_jobs(title="Data Analyst", location="Bangalore", country="in")
 
-    assert calls["n"] == 3  # initial + 2 transport retries
+    assert calls["n"] == 3
     assert postings == []
     assert attempt.status == "error"
     assert "500" in (attempt.error_message or "")

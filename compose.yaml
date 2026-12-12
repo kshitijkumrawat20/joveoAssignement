@@ -5,7 +5,7 @@ services:
       - .env
     ports:
       - "8000:8000"
-    command: ["uv", "run", "--no-sync", "uvicorn", "scout.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
   ui:
     build: .
@@ -17,4 +17,4 @@ services:
       - "8501:8501"
     depends_on:
       - api
-    command: ["uv", "run", "--no-sync", "streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+    command: ["uv", "run", "--no-sync", "streamlit", "run", "app/frontend/streamlit_app.py", "--server.address=0.0.0.0", "--server.port=8501"]
