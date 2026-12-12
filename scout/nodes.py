@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -43,6 +44,8 @@ from scout.schemas import (
     SearchPlanApprovalResponse,
 )
 from scout.tools.adzuna import AdzunaClient, build_search_jobs_tool
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -151,6 +154,14 @@ def make_intake_node(deps: GraphDeps):
                 "What target city, region, or remote scope should we search?",
             ]
 
+        logger.info(
+            "Node intake: role=%r location=%r country=%s is_ambiguous=%s questions=%d",
+            assessment.normalized_role,
+            assessment.location,
+            assessment.country_code,
+            assessment.is_ambiguous,
+            len(questions[:3]),
+        )
         return {
             "normalized_role": assessment.normalized_role,
             "location": assessment.location,
@@ -224,6 +235,10 @@ def make_assess_request_node(deps: GraphDeps):
 
         if still_missing:
             if attempts >= deps.settings.max_clarification_rounds:
+                logger.warning(
+                    "Node assess_request: clarification insufficient after %d rounds; stopping at needs_input",
+                    attempts,
+                )
                 return {
                     "is_ambiguous": True,
                     "status": "needs_input",
@@ -247,6 +262,12 @@ def make_assess_request_node(deps: GraphDeps):
                 "status": "awaiting_clarification",
             }
 
+        logger.info(
+            "Node assess_request: clarified role=%r location=%r country=%s",
+            assessment.normalized_role,
+            assessment.location,
+            assessment.country_code,
+        )
         return {
             "normalized_role": assessment.normalized_role,
             "location": assessment.location,
@@ -279,8 +300,10 @@ def make_clarify_request_node():
             "questions": questions,
             "reasons": state.get("ambiguity_reasons", []),
         }
+        logger.info("Node clarify_request: pausing via interrupt() round=%d", attempt_num)
         # Important: no side effects before interrupt(); interrupt() may replay on resume.
         user_response = interrupt(payload)
+        logger.info("Node clarify_request: resumed round=%d", attempt_num)
 
         answers: list[str] = []
         if isinstance(user_response, dict):
@@ -359,6 +382,14 @@ def make_plan_search_node(deps: GraphDeps):
             }
         )
         plan_dict = enforced.model_dump()
+        logger.info(
+            "Node plan_search: primary_title=%r location=%r country=%s target=%d min_relevant=%d",
+            enforced.primary_title,
+            enforced.location,
+            enforced.country_code,
+            enforced.target_postings,
+            enforced.min_relevant_postings,
+        )
         return {
             "search_plan": plan_dict,
             "search_plan_history": [plan_dict],
@@ -394,6 +425,7 @@ def make_optional_plan_approval_node(deps: GraphDeps):
             parsed = SearchPlanApprovalResponse.model_validate(decision)
 
         if parsed.action == "cancel":
+            logger.info("Node optional_plan_approval: user cancelled search plan")
             return {
                 "plan_cancelled": True,
                 "status": "cancelled",
@@ -627,6 +659,13 @@ def make_process_postings_node():
             target_role=target_role,
             title_variants=variants,
         )
+        logger.info(
+            "Node process_postings: raw=%d duplicates=%d excluded=%d relevant=%d",
+            deduped.raw_count,
+            deduped.duplicate_count,
+            deduped.excluded_count,
+            deduped.relevant_count,
+        )
         return {
             "relevant_postings": [p.model_dump() for p in deduped.relevant_postings],
             "dedupe_stats": {
@@ -715,6 +754,7 @@ def make_broaden_search_node(deps: GraphDeps):
                 f"Remaining tool call budget: {remaining_budget}."
             )
         )
+        logger.info("Node broaden_search: round=%d reason=%s", retry_num, reason)
         return {
             "search_plan": plan_dict,
             "search_plan_history": [plan_dict],
@@ -793,7 +833,14 @@ def make_analyze_batch_node(deps: GraphDeps):
                     extractions=safe_extractions,
                     status="ok",
                 )
+                logger.info(
+                    "Node analyze_batch: %s ok (%d postings -> %d extractions)",
+                    batch_id,
+                    len(posting_ids),
+                    len(safe_extractions),
+                )
         except Exception as exc:
+            logger.warning("Node analyze_batch: %s failed: %s", batch_id, exc)
             batch = BatchAnalysis(
                 batch_id=batch_id,
                 posting_ids=posting_ids,
@@ -840,6 +887,14 @@ def make_aggregate_results_node(deps: GraphDeps):
             settings=deps.settings,
         )
         outlook = compute_hiring_outlook(stats=stats, role=role)
+        logger.info(
+            "Node aggregate_results: relevant=%d analyzed=%d disclosed_sal=%d skills=%d outlook=%s",
+            stats.demand.unique_relevant_count,
+            stats.demand.analyzed_relevant_count,
+            stats.compensation.usable_disclosed_count,
+            len(stats.top_skills),
+            outlook.label,
+        )
 
         out: dict[str, Any] = {
             "relevant_postings": [p.model_dump() for p in final_relevant],
@@ -995,14 +1050,21 @@ def make_validate_brief_node():
                 or stats.failed_batches_count > 0
                 or stats.demand.unique_relevant_count == 0
             )
+            final_status = "completed_with_warnings" if has_warnings else "completed"
+            logger.info("Node validate_brief: passed status=%s", final_status)
             return {
                 "final_brief": draft.model_dump(),
                 "validation_errors": [],
-                "status": "completed_with_warnings" if has_warnings else "completed",
+                "status": final_status,
                 "current_stage": "completed",
             }
 
         next_attempt = attempts + 1
+        logger.warning(
+            "Node validate_brief: attempt=%d failed validation: %s",
+            next_attempt,
+            "; ".join(errors),
+        )
         if next_attempt >= 2:
             # Deterministic validated fallback brief guarantees no crash or fabrication
             from scout.schemas import HiringOutlook

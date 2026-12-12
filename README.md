@@ -96,6 +96,7 @@ Key environment variables (see [`.env.example`](.env.example)):
 | `BATCH_SIZE` / `MAX_BATCH_CONCURRENCY` | `40` / `3` | Parallel `Send` batch size and concurrency cap |
 | `ENABLE_PLAN_APPROVAL` | `false` | Enable optional second HITL interrupt on search plan |
 | `FX_RATES_JSON` | `{}` | Optional explicit FX rates (`{"GBP_USD": 1.27}`) |
+| `LOG_LEVEL` / `LOG_FORMAT` | `INFO` / `text` | Backend logging verbosity and format (`text` or `json`) |
 
 ## Running the Application
 

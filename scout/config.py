@@ -104,6 +104,10 @@ class Settings(BaseSettings):
     langsmith_api_key: SecretStr | None = Field(default=None)
     langsmith_project: str = Field(default="talentscout-ai")
 
+    # Backend logging
+    log_level: str = Field(default="INFO")
+    log_format: str = Field(default="text")
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

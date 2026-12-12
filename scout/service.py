@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import uuid
 from typing import Any
@@ -13,9 +14,12 @@ from pydantic import BaseModel, Field
 
 from scout.config import Settings, get_settings
 from scout.graph import build_scout_graph, get_graph_mermaid
+from scout.logging_config import configure_logging
 from scout.nodes import GraphDeps
 from scout.reporting import render_brief_json, render_brief_markdown
 from scout.schemas import MarketBrief, RunStatus, SearchPlan, UserPreferences
+
+logger = logging.getLogger(__name__)
 
 
 class RunConflictError(RuntimeError):
@@ -50,6 +54,7 @@ class ScoutService:
         settings: Settings | None = None,
     ) -> None:
         self.settings = settings or (deps.settings if deps else get_settings())
+        configure_logging(self.settings)
         self.checkpointer = InMemorySaver()
         self.store = InMemoryStore()
         self.deps = deps or GraphDeps(settings=self.settings, store=self.store)
@@ -138,6 +143,7 @@ class ScoutService:
         tid = thread_id or uuid.uuid4().hex
         lock = self._get_lock(tid)
         if not lock.acquire(blocking=False):
+            logger.warning("Run conflict on start_run for thread_id=%s", tid)
             raise RunConflictError(f"Thread '{tid}' is already executing.")
 
         try:
@@ -151,6 +157,13 @@ class ScoutService:
                     if prefs.enable_plan_approval is not None
                     else self.settings.enable_plan_approval
                 )
+            )
+            logger.info(
+                "Starting run thread_id=%s user_id=%s plan_approval=%s request=%r",
+                tid,
+                user_id,
+                plan_approval,
+                raw_request.strip()[:120],
             )
             initial_state: dict[str, Any] = {
                 "thread_id": tid,
@@ -171,8 +184,18 @@ class ScoutService:
             result = self.graph.invoke(initial_state, config=config)
             snapshot = self.graph.get_state(config)
             pending = self._extract_interrupt(snapshot, result)
-            return self._build_view(tid, dict(snapshot.values), pending)
+            view = self._build_view(tid, dict(snapshot.values), pending)
+            logger.info(
+                "Run paused/finished thread_id=%s status=%s stage=%s warnings=%d errors=%d",
+                tid,
+                view.status,
+                view.current_stage,
+                len(view.warnings),
+                len(view.errors),
+            )
+            return view
         except Exception as exc:
+            logger.exception("Run failed unexpectedly thread_id=%s: %s", tid, exc)
             return RunStateView(
                 thread_id=tid,
                 status="failed",
@@ -200,6 +223,7 @@ class ScoutService:
 
         lock = self._get_lock(thread_id)
         if not lock.acquire(blocking=False):
+            logger.warning("Concurrent resume rejected for thread_id=%s", thread_id)
             raise RunConflictError(f"Thread '{thread_id}' already has a resume in progress.")
 
         try:
@@ -207,17 +231,33 @@ class ScoutService:
             snapshot = self.graph.get_state(config)
             pending = self._extract_interrupt(snapshot)
             if pending is None:
+                logger.warning("Resume attempted on non-interrupted thread_id=%s", thread_id)
                 raise RunConflictError(
                     f"Thread '{thread_id}' is not paused at an interrupt and cannot be resumed."
                 )
 
+            logger.info(
+                "Resuming thread_id=%s interrupt_type=%s",
+                thread_id,
+                pending.get("type"),
+            )
             result = self.graph.invoke(Command(resume=resume_payload), config=config)
             updated_snapshot = self.graph.get_state(config)
             next_pending = self._extract_interrupt(updated_snapshot, result)
-            return self._build_view(thread_id, dict(updated_snapshot.values), next_pending)
+            view = self._build_view(thread_id, dict(updated_snapshot.values), next_pending)
+            logger.info(
+                "Resumed thread_id=%s status=%s stage=%s warnings=%d errors=%d",
+                thread_id,
+                view.status,
+                view.current_stage,
+                len(view.warnings),
+                len(view.errors),
+            )
+            return view
         except RunConflictError:
             raise
         except Exception as exc:
+            logger.exception("Resume failed unexpectedly thread_id=%s: %s", thread_id, exc)
             return RunStateView(
                 thread_id=thread_id,
                 status="failed",

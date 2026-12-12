@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -18,6 +19,8 @@ from scout.config import (
     get_settings,
 )
 from scout.schemas import JobPosting, SalaryPeriod, SearchAttemptRecord
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_ADZUNA_FILTERS: frozenset[str] = frozenset(
     {"full_time", "part_time", "permanent", "contract", "salary_min", "sort_by"}
@@ -216,6 +219,15 @@ class AdzunaClient:
         timestamp = datetime.now(UTC).isoformat()
         max_transport_retries = 2
 
+        logger.info(
+            "Adzuna search request: country=%s page=%d title=%r location=%r max_days_old=%d",
+            clean_country,
+            page,
+            clean_title,
+            clean_location,
+            max_days_old,
+        )
+
         last_error: str | None = None
         for retry_idx in range(max_transport_retries + 1):
             try:
@@ -230,6 +242,12 @@ class AdzunaClient:
                         response = client.get(url, params=params)
             except (httpx.TimeoutException, httpx.RequestError) as exc:
                 last_error = _redact_secrets(f"Network/timeout error: {exc}", self.settings)
+                logger.warning(
+                    "Adzuna transport error (attempt %d/%d): %s",
+                    retry_idx + 1,
+                    max_transport_retries + 1,
+                    last_error,
+                )
                 if retry_idx < max_transport_retries:
                     self._sleep(min(2.0**retry_idx, 4.0))
                     continue
@@ -247,12 +265,14 @@ class AdzunaClient:
                 )
 
             if response.status_code in (401, 403):
+                logger.error("Adzuna authentication failed with HTTP %d", response.status_code)
                 raise AdzunaAuthError(
                     f"Adzuna authentication failed with HTTP {response.status_code}."
                 )
 
             if response.status_code in (400, 404):
                 last_error = f"Adzuna rejected query parameters (HTTP {response.status_code})."
+                logger.warning(last_error)
                 return [], SearchAttemptRecord(
                     attempt_number=attempt_number,
                     query_title=clean_title,
@@ -268,6 +288,12 @@ class AdzunaClient:
 
             if response.status_code == 429 or response.status_code >= 500:
                 last_error = f"Adzuna transient error (HTTP {response.status_code})."
+                logger.warning(
+                    "%s (attempt %d/%d)",
+                    last_error,
+                    retry_idx + 1,
+                    max_transport_retries + 1,
+                )
                 if retry_idx < max_transport_retries:
                     retry_after = response.headers.get("Retry-After")
                     delay = (
@@ -349,6 +375,13 @@ class AdzunaClient:
                     if normalized is not None:
                         postings.append(normalized)
 
+            logger.info(
+                "Adzuna search success: country=%s page=%d fetched=%d api_count=%s",
+                clean_country,
+                page,
+                len(postings),
+                reported_count,
+            )
             return postings, SearchAttemptRecord(
                 attempt_number=attempt_number,
                 query_title=clean_title,

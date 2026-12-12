@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -9,8 +11,12 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
+from scout.config import get_settings
+from scout.logging_config import configure_logging
 from scout.schemas import MarketBrief, UserPreferences
 from scout.service import RunConflictError, RunNotFoundError, RunStateView, ScoutService
+
+logger = logging.getLogger(__name__)
 
 
 class StartRunRequest(BaseModel):
@@ -40,12 +46,15 @@ class PreferencesUpdateRequest(BaseModel):
 
 def create_app(service: ScoutService | None = None) -> FastAPI:
     """Build the FastAPI application with an application-lifetime ScoutService."""
+    configure_logging(service.settings if service is not None else get_settings())
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         if not hasattr(application.state, "scout_service"):
             application.state.scout_service = service or ScoutService()
+        logger.info("TalentScout AI FastAPI backend started.")
         yield
+        logger.info("TalentScout AI FastAPI backend shutting down.")
 
     application = FastAPI(
         title="TalentScout AI API",
@@ -55,6 +64,30 @@ def create_app(service: ScoutService | None = None) -> FastAPI:
     )
     if service is not None:
         application.state.scout_service = service
+
+    @application.middleware("http")
+    async def log_http_requests(request: Request, call_next: Any):
+        start = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
+            logger.exception(
+                "Unhandled HTTP error: %s %s (%.1fms)",
+                request.method,
+                request.url.path,
+                elapsed_ms,
+            )
+            raise
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        logger.info(
+            "HTTP %s %s -> %d (%.1fms)",
+            request.method,
+            request.url.path,
+            response.status_code,
+            elapsed_ms,
+        )
+        return response
 
     def get_svc(req: Request) -> ScoutService:
         svc = getattr(req.app.state, "scout_service", None)
