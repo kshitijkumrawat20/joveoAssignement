@@ -175,7 +175,7 @@ def build_scout_graph(
     checkpointer: BaseCheckpointSaver | None = None,
     store: BaseStore | None = None,
     use_persistence: bool = True,
-    save_image_if_missing: bool = False,
+    save_image_if_missing: bool = True,
     graph_image_path: str | Path = DEFAULT_GRAPH_IMAGE_PATH,
 ):
     """Compile the explicit TalentScout StateGraph with optional local persistence."""
