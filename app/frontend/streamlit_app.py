@@ -93,7 +93,7 @@ def _render_brief(brief: dict[str, Any], client: ScoutApiClient, thread_id: str)
             ]
         )
         st.dataframe(skills_df, use_container_width=True, hide_index=True)
-        st.bar_chart(skills_df.set_index("Skill")["Postings"])
+        st.bar_chart(skills_df, x="Skill", y="Postings", sort=False)
 
     st.subheader("Evidence-Backed Insights")
     for ins in brief.get("insights") or []:
@@ -134,8 +134,40 @@ def _render_brief(brief: dict[str, Any], client: ScoutApiClient, thread_id: str)
     for item in rec.get("recruiting_recommendations") or []:
         st.markdown(f"- {item}")
 
-    with st.expander("Run Notes & Methodology"):
-        st.json(brief["run_notes"])
+    rn = brief["run_notes"]
+    st.subheader("Run Notes & Methodology")
+    st.markdown(f"- **Original Request:** {rn.get('original_request', '')}")
+    st.markdown(
+        f"- **Data Source:** {rn.get('data_source', 'Adzuna Jobs API')} "
+        f"(`{rn.get('collection_timestamp', '')}`)"
+    )
+    st.markdown(
+        f"- **Postings Pipeline:** {rn.get('raw_postings_count', 0)} raw -> "
+        f"{rn.get('duplicate_postings_count', 0)} duplicates removed -> "
+        f"{rn.get('excluded_postings_count', 0)} irrelevant excluded -> "
+        f"{rn.get('unique_relevant_postings_count', 0)} unique relevant -> "
+        f"{rn.get('analyzed_postings_count', 0)} analyzed"
+    )
+    clarifications = rn.get("clarifications") or []
+    if clarifications:
+        for item in clarifications:
+            q_text = "; ".join(item.get("questions") or []) or "None"
+            a_text = "; ".join(item.get("answers") or []) or "None"
+            st.markdown(
+                f"- **Clarification Round {item.get('round_number', 1)}:** "
+                f"**Q:** {q_text} | **A:** {a_text}"
+            )
+    else:
+        st.markdown("- **Clarifications:** None (request proceeded directly without pause)")
+    if rn.get("assumptions"):
+        st.markdown(f"- **Assumptions:** {'; '.join(rn['assumptions'])}")
+    if rn.get("data_quality_limitations"):
+        st.markdown(f"- **Limitations:** {'; '.join(rn['data_quality_limitations'])}")
+    if rn.get("failures_and_warnings"):
+        st.markdown(f"- **Warnings/Errors:** {'; '.join(rn['failures_and_warnings'])}")
+
+    with st.expander("Raw Run Notes JSON"):
+        st.json(rn)
 
     dl1, dl2 = st.columns(2)
     dl1.download_button(
