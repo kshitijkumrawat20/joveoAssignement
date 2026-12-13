@@ -258,3 +258,27 @@ def test_frontend_api_client_uses_v1_endpoints(monkeypatch) -> None:
     assert run["status"] == "completed"
     md = api_client.get_brief_markdown(run["thread_id"])
     assert "Talent Market Brief" in md
+
+
+def test_frontend_api_client_sends_hf_bearer_token(monkeypatch) -> None:
+    from app.frontend.api_client import ScoutApiClient
+
+    captured_headers: list[dict[str, str] | None] = []
+
+    class DummyResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, str]:
+            return {"status": "ok"}
+
+    def fake_get(url: str, **kwargs):
+        captured_headers.append(kwargs.get("headers"))
+        return DummyResponse()
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setenv("HF_TOKEN", "hf_test_secret_123")
+
+    client = ScoutApiClient("https://example.hf.space")
+    assert client.health() == {"status": "ok"}
+    assert captured_headers == [{"Authorization": "Bearer hf_test_secret_123"}]

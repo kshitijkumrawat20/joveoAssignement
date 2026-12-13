@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -156,6 +157,20 @@ def _render_brief(brief: dict[str, Any], client: ScoutApiClient, thread_id: str)
         )
 
 
+def _get_frontend_setting(key: str) -> str | None:
+    """Resolve a frontend setting from environment variables first, then Streamlit secrets."""
+    value = os.getenv(key)
+    if value and value.strip():
+        return value.strip()
+    try:
+        secret_val = st.secrets.get(key)
+    except Exception:
+        return None
+    if isinstance(secret_val, str) and secret_val.strip():
+        return secret_val.strip()
+    return None
+
+
 def main() -> None:
     st.set_page_config(page_title="TalentScout AI", layout="wide")
     st.title("TalentScout AI — Talent Market Scout")
@@ -164,7 +179,10 @@ def main() -> None:
         "Communicates with the FastAPI backend over HTTP."
     )
 
-    client = ScoutApiClient()
+    client = ScoutApiClient(
+        base_url=_get_frontend_setting("SCOUT_API_URL"),
+        auth_token=_get_frontend_setting("SCOUT_API_TOKEN") or _get_frontend_setting("HF_TOKEN"),
+    )
 
     with st.sidebar:
         st.header("Preferences (In-Memory Store)")
