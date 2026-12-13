@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import json
+import sys
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pandas as pd
 import streamlit as st
 
-from app.frontend.api_client import ScoutApiClient
+try:
+    from app.frontend.api_client import ScoutApiClient
+except ModuleNotFoundError:
+    # Streamlit sets sys.path[0] to app/frontend/ instead of the repository root.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from app.frontend.api_client import ScoutApiClient
 
 STAGE_LABELS = [
     ("understanding_request", "Understanding request"),
@@ -17,10 +24,12 @@ STAGE_LABELS = [
     ("planning_search", "Planning search"),
     ("awaiting_plan_approval", "Awaiting plan approval"),
     ("fetching_postings", "Fetching real postings"),
-    ("assessing_posting_count", "Evaluating posting coverage"),
     ("analyzing_batches", "Analyzing batches"),
     ("generating_brief", "Generating brief"),
+    ("validating_brief", "Validating brief"),
     ("completed", "Completed"),
+    ("needs_input", "Needs input"),
+    ("cancelled", "Cancelled"),
 ]
 
 
