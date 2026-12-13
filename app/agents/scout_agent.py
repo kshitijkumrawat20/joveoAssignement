@@ -174,14 +174,20 @@ def build_scout_graph(
     *,
     checkpointer: BaseCheckpointSaver | None = None,
     store: BaseStore | None = None,
+    use_persistence: bool = True,
     save_image_if_missing: bool = False,
     graph_image_path: str | Path = DEFAULT_GRAPH_IMAGE_PATH,
 ):
-    """Compile the explicit TalentScout StateGraph with checkpointing and preference store."""
+    """Compile the explicit TalentScout StateGraph with optional local persistence."""
     runtime_deps = deps or GraphDeps()
-    cp = checkpointer if checkpointer is not None else InMemorySaver()
-    mem_store = store if store is not None else runtime_deps.store or InMemoryStore()
-    runtime_deps.store = mem_store
+    if use_persistence:
+        cp = checkpointer if checkpointer is not None else InMemorySaver()
+        mem_store = store if store is not None else runtime_deps.store or InMemoryStore()
+        runtime_deps.store = mem_store
+    else:
+        cp = None
+        mem_store = None
+        runtime_deps.store = None
 
     builder = StateGraph(ScoutState)
 
@@ -253,6 +259,11 @@ def build_scout_graph(
     if save_image_if_missing:
         save_graph_image_if_missing(compiled, output_path=graph_image_path)
     return compiled
+
+
+def build_studio_graph():
+    """Compile the StateGraph without a custom checkpointer for LangGraph Studio / Agent Server."""
+    return build_scout_graph(use_persistence=False)
 
 
 def get_graph_mermaid(graph=None) -> str:

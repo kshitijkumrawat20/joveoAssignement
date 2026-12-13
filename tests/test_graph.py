@@ -592,3 +592,16 @@ def test_tool_argument_constraints_block_country_location_and_seniority_drift() 
     assert "/jobs/gb/search/1" in api_calls[0]
     assert view.final_brief is not None
     assert any("Blocked invalid tool arguments" in w for w in view.warnings)
+
+
+def test_studio_graph_loads_without_custom_checkpointer() -> None:
+    import json
+    from pathlib import Path
+
+    from app.agents.scout_agent import build_studio_graph
+
+    cfg = json.loads(Path("langgraph.json").read_text(encoding="utf-8"))
+    assert "talent_scout" in cfg["graphs"]
+    studio_graph = build_studio_graph()
+    assert studio_graph.checkpointer is None
+    assert studio_graph.store is None

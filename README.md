@@ -77,6 +77,14 @@ uv run streamlit run app/frontend/streamlit_app.py
 docker compose up --build
 ```
 
+**LangGraph Studio (Local Agent Server):**
+```bash
+uv run langgraph dev --allow-blocking
+```
+- Local Agent Server API: `http://127.0.0.1:2024`
+- Studio Web UI: `https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024`
+- Configured via [`langgraph.json`](langgraph.json) (`talent_scout` graph). Pass `{"raw_request": "Engineer, Texas"}` in Studio Graph mode to test `interrupt()` pause/resume visually.
+
 ### Credentials & Key Configuration
 
 | Variable | Default | Purpose |
