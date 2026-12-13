@@ -79,5 +79,7 @@ Disclosed annual compensation ranges from a 25th percentile of $122,000 to a 75t
 - **Data Source:** Adzuna Jobs API
 - **Collection Timestamp:** 2026-12-13T07:59:44.404081+00:00
 - **Postings Pipeline:** 100 raw -> 2 duplicates removed -> 7 irrelevant excluded -> 91 unique relevant -> 91 analyzed
+- **Clarifications (Questions & Answers):**
+  - Round 1 — **Q:** What specific engineering discipline or specialization are you looking for (e.g., Software, Civil, Mechanical)?; Do you have a target city or region in Texas, such as Austin, Dallas, or Houston, or is this position remote? | **A:** Software Engineer.; Austin, Texas.; Mid-level.
 - **Assumptions:** Mid-level seniority is required per query criteria.; Default recency is set to 30 days.; Unspecified work arrangement defaults to accepting all work modes.
 - **Limitations:** Low employer salary disclosure rate (17.6%).; Adzuna postings reflect active advertised demand, not candidate supply.

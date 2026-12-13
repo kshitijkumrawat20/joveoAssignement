@@ -121,7 +121,10 @@ uv run python -m scripts.capture_samples
 
 ## Sample Runs & Known Limitations
 
-- See [`samples/README.md`](samples/README.md) regarding live sample capture; offline synthetic fixtures are under [`tests/fixtures/`](tests/fixtures/).
+- Two genuine live Adzuna sample runs are committed under [`samples/`](samples/README.md):
+  - Clear request ([`samples/clear_request/`](samples/clear_request/brief.md)): `"Data Analyst, Bangalore"` — skips clarification (`questions_and_answers.json`: `[]`), 58 relevant postings analyzed across 48 employers.
+  - Ambiguous request ([`samples/ambiguous_request/`](samples/ambiguous_request/brief.md)): `"Engineer, Texas"` — triggers Step 2 `interrupt()`, resumes the same `thread_id` (`"Software Engineer."`, `"Austin, Texas."`, `"Mid-level."`), 91 relevant postings analyzed across 54 employers.
+- Offline synthetic test fixtures live under [`tests/fixtures/`](tests/fixtures/).
 - `InMemorySaver` checkpoints and `InMemoryStore` preferences reset on process restart.
-- Adzuna advertisements reflect active employer demand, not candidate supply or time-to-hire.
+- Adzuna advertisements reflect active employer demand (and truncated job description snippets limit implicit skill recall), not candidate supply or time-to-hire.
 - Cross-currency compensation records without explicit `FX_RATES_JSON` entries are excluded and disclosed.

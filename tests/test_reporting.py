@@ -122,6 +122,23 @@ def test_validation_rejects_unknown_posting_ids_and_unsupported_salary() -> None
     assert any("disagrees with calculated" in e for e in errs)
     assert any("unverified number" in e for e in errs)
 
+    # Descriptive dimension titles must still enforce computed confidence tags.
+    desc_narrative = BriefNarrative(
+        executive_summary="Summary.",
+        insights=[
+            MarketInsight(
+                dimension="Required Technical Skills",
+                finding="Skills insight.",
+                confidence="High",
+                supporting_postings=2,
+                denominator=5,
+            )
+        ],
+        recommendations=Recommendations(suggested_job_title="Data Analyst"),
+    )
+    desc_errs = validate_narrative_against_evidence(desc_narrative, stats=stats, postings=postings)
+    assert any("Skills insight confidence" in e for e in desc_errs)
+
 
 def test_json_and_markdown_reports_stay_consistent() -> None:
     settings = make_test_settings(min_relevant_postings=2)
@@ -192,3 +209,40 @@ def test_json_and_markdown_reports_stay_consistent() -> None:
     assert parsed["role"] in md_str
     assert parsed["hiring_outlook"]["label"] in md_str
     assert "1,000,000" in md_str
+    assert "Clarifications:" in md_str
+
+
+def test_markdown_includes_clarification_questions_and_answers() -> None:
+    from app.schemas.hiring import Clarification
+    from app.schemas.market_brief import MarketBrief, RunNotes
+
+    brief = MarketBrief(
+        role="Software Engineer",
+        location="Austin, Texas",
+        country_code="us",
+        executive_summary="Summary text.",
+        statistics=_sample_stats(),
+        insights=[],
+        recommendations=Recommendations(suggested_job_title="Software Engineer"),
+        hiring_outlook=HiringOutlook(
+            label="Competitive",
+            confidence="Low",
+            reason="Sample reason.",
+            uncertainty_disclosure="Directional only.",
+        ),
+        run_notes=RunNotes(
+            original_request="Engineer, Texas",
+            collection_timestamp="2026-12-13T08:00:00Z",
+            clarifications=[
+                Clarification(
+                    round_number=1,
+                    questions=["What engineering discipline?", "Which city in Texas?"],
+                    answers=["Software Engineer", "Austin, Texas"],
+                    is_sufficient=True,
+                )
+            ],
+        ),
+    )
+    md_str = render_brief_markdown(brief)
+    assert "What engineering discipline?" in md_str
+    assert "Austin, Texas" in md_str

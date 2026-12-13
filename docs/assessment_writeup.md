@@ -21,7 +21,7 @@ Both pauses use LangGraph `interrupt()` and `Command(resume=...)` backed by `InM
 
 - **API & LLM Faults**: `AdzunaClient` retries HTTP 429 (`Retry-After`), 5xx, and timeouts with backoff, fails fast on 401/403, redacts secrets from logs (`app/logging_config.py`), and preserves partial results. Failed batches are recorded in `RunNotes` and lower confidence rather than being hidden.
 - **Supply Blindness & FX Scope**: Adzuna postings measure advertised employer demand rather than candidate supply or time-to-hire; hiring outlook is strictly directional, and unconfigured foreign currencies are excluded and disclosed.
-- **Process-Scoped State**: `InMemorySaver` and `InMemoryStore` reset on restart, and live sample capture awaits configured API keys in `.env`.
+- **Process-Scoped State**: `InMemorySaver` and `InMemoryStore` reset on restart; genuine live sample outputs are committed under `samples/` (`Data Analyst, Bangalore` and `Engineer, Texas`).
 
 ## 4. Next Steps with Additional Time
 

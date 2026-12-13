@@ -134,6 +134,10 @@ def test_skill_aliases_and_distinct_languages() -> None:
     assert normalize_skill_name("Java") == "Java"
     assert normalize_skill_name("JavaScript") == "JavaScript"
     assert normalize_skill_name("Java") != normalize_skill_name("JavaScript")
+    assert normalize_skill_name("GenAI") == "Generative AI"
+    assert normalize_skill_name("Generative AI") == "Generative AI"
+    assert normalize_skill_name("ML") == "Machine Learning"
+    assert normalize_skill_name("Natural Language Processing") == "NLP"
 
 
 def test_repeated_skill_and_duplicate_posting_do_not_inflate_counts() -> None:

@@ -251,15 +251,17 @@ def validate_narrative_against_evidence(
                 )
 
         dim = insight.dimension.lower()
-        if dim == "demand" and insight.confidence != stats.demand_confidence:
+        if ("demand" in dim or "volume" in dim) and insight.confidence != stats.demand_confidence:
             errors.append(
                 f"Demand insight confidence '{insight.confidence}' disagrees with calculated '{stats.demand_confidence}'."
             )
-        elif dim == "compensation" and insight.confidence != stats.compensation_confidence:
+        elif (
+            "comp" in dim or "salary" in dim or "pay" in dim
+        ) and insight.confidence != stats.compensation_confidence:
             errors.append(
                 f"Compensation insight confidence '{insight.confidence}' disagrees with calculated '{stats.compensation_confidence}'."
             )
-        elif dim == "skills" and insight.confidence != stats.skills_confidence:
+        elif "skill" in dim and insight.confidence != stats.skills_confidence:
             errors.append(
                 f"Skills insight confidence '{insight.confidence}' disagrees with calculated '{stats.skills_confidence}'."
             )
@@ -487,6 +489,14 @@ def render_brief_markdown(brief: MarketBrief) -> str:
             f"- **Postings Pipeline:** {rn.raw_postings_count} raw -> {rn.duplicate_postings_count} duplicates removed -> {rn.excluded_postings_count} irrelevant excluded -> {rn.unique_relevant_postings_count} unique relevant -> {rn.analyzed_postings_count} analyzed",
         ]
     )
+    if rn.clarifications:
+        lines.append("- **Clarifications (Questions & Answers):**")
+        for item in rn.clarifications:
+            q_text = "; ".join(item.questions) if item.questions else "None"
+            a_text = "; ".join(item.answers) if item.answers else "None"
+            lines.append(f"  - Round {item.round_number} — **Q:** {q_text} | **A:** {a_text}")
+    else:
+        lines.append("- **Clarifications:** None (request proceeded directly without pause)")
     if rn.failed_batches_count > 0:
         lines.append(f"- **Failed Analysis Batches:** {rn.failed_batches_count}")
     if rn.assumptions:

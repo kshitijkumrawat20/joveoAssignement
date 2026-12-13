@@ -80,5 +80,6 @@ Salary disclosure is low at 10.3% (6 of 58 postings), showing a benchmark median
 - **Data Source:** Adzuna Jobs API
 - **Collection Timestamp:** 2026-12-13T07:58:21.177742+00:00
 - **Postings Pipeline:** 136 raw -> 2 duplicates removed -> 76 irrelevant excluded -> 58 unique relevant -> 58 analyzed
+- **Clarifications:** None (request proceeded directly without pause)
 - **Assumptions:** Seniority is unspecified, including all experience levels from entry to senior.; Work arrangement is unspecified, including on-site, hybrid, and remote roles in Bangalore.
 - **Limitations:** Low employer salary disclosure rate (10.3%).; Adzuna postings reflect active advertised demand, not candidate supply.
