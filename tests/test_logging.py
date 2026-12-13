@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import json
 import logging
 
 import httpx
@@ -39,13 +38,12 @@ def test_secret_redacting_filter_masks_credentials() -> None:
     assert "***" in rendered
 
 
-def test_setup_logging_json_format_and_secret_redaction() -> None:
+def test_setup_logging_masks_configured_secrets() -> None:
     settings = make_test_settings(
         google_api_key="my-secret-google",
         adzuna_app_id="my-secret-id",
         adzuna_app_key="my-secret-key",
         log_level="INFO",
-        log_format="json",
     )
     buf = io.StringIO()
     logger = setup_logging(settings)
@@ -56,11 +54,10 @@ def test_setup_logging_json_format_and_secret_redaction() -> None:
     test_logger.info("Attempted call with my-secret-google and my-secret-key")
 
     output = buf.getvalue().strip()
-    parsed = json.loads(output)
-    assert parsed["level"] == "INFO"
-    assert "my-secret-google" not in parsed["message"]
-    assert "my-secret-key" not in parsed["message"]
-    assert "***" in parsed["message"]
+    assert "INFO" in output
+    assert "my-secret-google" not in output
+    assert "my-secret-key" not in output
+    assert "***" in output
 
 
 def test_backend_emits_api_service_node_and_adzuna_logs(caplog) -> None:
@@ -92,6 +89,6 @@ def test_backend_emits_api_service_node_and_adzuna_logs(caplog) -> None:
     messages = [rec.getMessage() for rec in caplog.records]
     assert any("HTTP POST /api/v1/runs -> 200" in m for m in messages)
     assert any("Starting run thread_id=" in m for m in messages)
-    assert any("Node intake:" in m for m in messages)
+    assert any("Node assess_request:" in m for m in messages)
     assert any("Adzuna search request:" in m for m in messages)
     assert any("Node validate_brief: passed" in m for m in messages)

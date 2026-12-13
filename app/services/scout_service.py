@@ -157,6 +157,7 @@ class ScoutService:
                 "clarification_attempts": 0,
                 "tool_call_count": 0,
                 "search_broadening_count": 0,
+                "round_raw_baseline": 0,
                 "brief_validation_attempts": 0,
                 "current_stage": "understanding_request",
                 "status": "running",

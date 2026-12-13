@@ -16,12 +16,10 @@ def merge_batches(
     """Merge parallel BatchAnalysis records deterministically by batch_id."""
     merged: dict[str, dict[str, Any]] = {}
     for item in existing or []:
-        batch_id = item.get("batch_id")
-        if batch_id:
+        if batch_id := item.get("batch_id"):
             merged[batch_id] = item
     for item in updates or []:
-        batch_id = item.get("batch_id")
-        if batch_id:
+        if batch_id := item.get("batch_id"):
             merged[batch_id] = item
     return list(merged.values())
 
@@ -33,12 +31,10 @@ def merge_postings(
     """Merge JobPosting dicts by posting_id to preserve idempotency across retries."""
     merged: dict[str, dict[str, Any]] = {}
     for item in existing or []:
-        pid = item.get("posting_id")
-        if pid:
+        if pid := item.get("posting_id"):
             merged[pid] = item
     for item in updates or []:
-        pid = item.get("posting_id")
-        if pid and pid not in merged:
+        if (pid := item.get("posting_id")) and pid not in merged:
             merged[pid] = item
     return list(merged.values())
 
@@ -50,8 +46,6 @@ class ScoutState(TypedDict, total=False):
     thread_id: str
     user_id: str
     raw_request: str
-
-    # Optional user-supplied initial hints
     preferred_location_hint: str | None
     seniority_hint: str | None
     preferred_currency_hint: str | None
@@ -76,13 +70,13 @@ class ScoutState(TypedDict, total=False):
     # Search planning & approval (HITL interrupt #2)
     search_plan: dict[str, Any] | None
     search_plan_history: Annotated[list[dict[str, Any]], operator.add]
-    plan_cancelled: bool
 
-    # Tool-calling fetch loop
+    # Tool-calling fetch loop & bounded broadening
     messages: Annotated[list[AnyMessage], add_messages]
     tool_call_count: int
     search_attempts: Annotated[list[dict[str, Any]], operator.add]
     search_broadening_count: int
+    round_raw_baseline: int  # Raw posting count at start of current search round
     raw_postings: Annotated[list[dict[str, Any]], merge_postings]
 
     # Deduplicated & filtered postings
@@ -94,7 +88,7 @@ class ScoutState(TypedDict, total=False):
     batch_postings: list[dict[str, Any]]
     batch_results: Annotated[list[dict[str, Any]], merge_batches]
 
-    # Deterministic aggregation & final brief validation
+    # Deterministic aggregation & validated brief
     market_statistics: dict[str, Any] | None
     hiring_outlook: dict[str, Any] | None
     assumptions: Annotated[list[str], operator.add]
@@ -105,6 +99,6 @@ class ScoutState(TypedDict, total=False):
     brief_validation_attempts: int
     final_brief: dict[str, Any] | None
 
-    # Stage & status tracking
+    # Stage & terminal status
     current_stage: str
     status: str

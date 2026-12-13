@@ -301,15 +301,12 @@ def validate_narrative_against_evidence(
     }
     for num_str in summary_nums:
         val = int(num_str)
+        if 1900 <= val <= 2100:
+            continue
         if val not in allowed_big_nums and val > max(demand.raw_fetched_count, 500):
-            near_salary = any(
-                s is not None and abs(val - s) <= max(1000.0, s * 0.05)
-                for s in (comp.median, comp.p25, comp.p75)
+            errors.append(
+                f"Executive summary cites unverified number '{val}' not grounded in computed statistics."
             )
-            if not near_salary:
-                errors.append(
-                    f"Executive summary cites unverified number '{val}' not grounded in computed statistics."
-                )
 
     for insight in narrative.insights:
         for ref in insight.evidence:

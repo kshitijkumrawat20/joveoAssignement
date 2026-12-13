@@ -13,25 +13,21 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.store.base import BaseStore
 from langgraph.store.memory import InMemoryStore
 from langgraph.types import Send
-from PIL import Image, ImageDraw, ImageFont
 
 from app.agents.nodes import (
     GraphDeps,
-    make_aggregate_results_node,
-    make_analyze_batch_node,
-    make_assess_posting_count_node,
-    make_assess_request_node,
-    make_broaden_search_node,
-    make_clarify_request_node,
-    make_dispatch_analysis_node,
-    make_execute_tools_node,
-    make_fetch_agent_node,
-    make_generate_brief_node,
-    make_intake_node,
-    make_optional_plan_approval_node,
-    make_plan_search_node,
-    make_process_postings_node,
-    make_validate_brief_node,
+    aggregate_results,
+    analyze_batch,
+    assess_request,
+    broaden_search,
+    clarify_request,
+    execute_tools,
+    fetch_agent,
+    generate_brief,
+    optional_plan_approval,
+    plan_search,
+    process_postings,
+    validate_brief,
 )
 from app.config import Settings
 from app.logging_config import get_logger
@@ -42,7 +38,7 @@ logger = get_logger(__name__)
 DEFAULT_GRAPH_IMAGE_PATH = Path("docs/scout_graph.png")
 
 
-def route_after_assess_request(state: dict[str, Any]) -> str:
+def route_after_assess_request(state: ScoutState) -> str:
     """Conditional edge #1: clarify ambiguous input, halt if still insufficient, or plan search."""
     if state.get("status") == "needs_input":
         return "needs_input"
@@ -51,14 +47,14 @@ def route_after_assess_request(state: dict[str, Any]) -> str:
     return "plan_search"
 
 
-def route_after_plan_approval(state: dict[str, Any]) -> str:
+def route_after_plan_approval(state: ScoutState) -> str:
     """Stop run before API calls if user cancelled the search plan."""
-    if state.get("plan_cancelled") or state.get("status") == "cancelled":
+    if state.get("status") == "cancelled":
         return "cancelled"
     return "fetch_agent"
 
 
-def route_after_fetch_agent(state: dict[str, Any], settings: Settings) -> str:
+def route_after_fetch_agent(state: ScoutState, settings: Settings) -> str:
     """Execute model tool calls while within budget, otherwise process collected postings."""
     messages = state.get("messages") or []
     if not messages:
@@ -74,33 +70,13 @@ def route_after_fetch_agent(state: dict[str, Any], settings: Settings) -> str:
     return "process_postings"
 
 
-def route_after_assess_posting_count(state: dict[str, Any], settings: Settings) -> str:
-    """Conditional edge #2: broaden search if relevant postings are below threshold and retries remain."""
-    if state.get("errors"):
-        return "dispatch_analysis"
-
-    plan = state.get("search_plan") or {}
-    min_relevant = int(plan.get("min_relevant_postings", settings.min_relevant_postings))
-    relevant_count = len(state.get("relevant_postings") or [])
-    broadening_count = int(state.get("search_broadening_count", 0))
-    tool_budget_remaining = state.get("tool_call_count", 0) < settings.max_tool_calls
-
-    if (
-        relevant_count < min_relevant
-        and broadening_count < settings.max_search_retries
-        and tool_budget_remaining
-    ):
-        return "broaden_search"
-    return "dispatch_analysis"
-
-
 def _chunk_postings_by_budget(
     postings: list[dict[str, Any]],
     *,
     batch_size: int,
     max_batch_chars: int,
 ) -> list[list[dict[str, Any]]]:
-    """Split postings into batches bounded by both item count and character/token budget."""
+    """Split postings into batches bounded by item count and character/token budget."""
     chunks: list[list[dict[str, Any]]] = []
     current_chunk: list[dict[str, Any]] = []
     current_chars = 0
@@ -123,9 +99,22 @@ def _chunk_postings_by_budget(
     return chunks
 
 
-def route_dispatch_analysis(state: dict[str, Any], settings: Settings) -> list[Send] | str:
-    """Fan out parallel Send tasks for batch extraction, or skip directly to aggregation if empty."""
+def route_after_process_postings(state: ScoutState, settings: Settings) -> list[Send] | str:
+    """Conditional edge #2: broaden if insufficient and retries remain, else dispatch Send batches."""
+    plan = state.get("search_plan") or {}
+    min_relevant = int(plan.get("min_relevant_postings", settings.min_relevant_postings))
     relevant = state.get("relevant_postings") or []
+    broadening_count = int(state.get("search_broadening_count", 0))
+    tool_budget_remaining = int(state.get("tool_call_count", 0)) < settings.max_tool_calls
+
+    if (
+        not state.get("errors")
+        and len(relevant) < min_relevant
+        and broadening_count < settings.max_search_retries
+        and tool_budget_remaining
+    ):
+        return "broaden_search"
+
     if not relevant:
         return "aggregate_results"
 
@@ -151,7 +140,7 @@ def route_dispatch_analysis(state: dict[str, Any], settings: Settings) -> list[S
     ]
 
 
-def route_after_validate_brief(state: dict[str, Any]) -> str:
+def route_after_validate_brief(state: ScoutState) -> str:
     """Retry brief generation on validation failures up to bounded attempts, else end."""
     if state.get("final_brief") is not None:
         return END
@@ -160,12 +149,32 @@ def route_after_validate_brief(state: dict[str, Any]) -> str:
     return END
 
 
+def save_graph_image_if_missing(
+    graph: Any,
+    *,
+    output_path: str | Path = DEFAULT_GRAPH_IMAGE_PATH,
+) -> Path | None:
+    """Save the compiled StateGraph Mermaid PNG once if the target file does not exist."""
+    target = Path(output_path)
+    if target.exists():
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        png_bytes = graph.get_graph().draw_mermaid_png(max_retries=0)
+        target.write_bytes(png_bytes)
+        logger.info("Saved compiled graph image to %s", target)
+        return target
+    except Exception as exc:
+        logger.warning("Could not render graph PNG to %s: %s", target, exc)
+        return None
+
+
 def build_scout_graph(
     deps: GraphDeps | None = None,
     *,
     checkpointer: BaseCheckpointSaver | None = None,
     store: BaseStore | None = None,
-    save_image_if_missing: bool = True,
+    save_image_if_missing: bool = False,
     graph_image_path: str | Path = DEFAULT_GRAPH_IMAGE_PATH,
 ):
     """Compile the explicit TalentScout StateGraph with checkpointing and preference store."""
@@ -176,24 +185,20 @@ def build_scout_graph(
 
     builder = StateGraph(ScoutState)
 
-    builder.add_node("intake", make_intake_node(runtime_deps))
-    builder.add_node("assess_request", make_assess_request_node(runtime_deps))
-    builder.add_node("clarify_request", make_clarify_request_node())
-    builder.add_node("plan_search", make_plan_search_node(runtime_deps))
-    builder.add_node("optional_plan_approval", make_optional_plan_approval_node(runtime_deps))
-    builder.add_node("fetch_agent", make_fetch_agent_node(runtime_deps))
-    builder.add_node("execute_tools", make_execute_tools_node(runtime_deps))
-    builder.add_node("process_postings", make_process_postings_node())
-    builder.add_node("assess_posting_count", make_assess_posting_count_node())
-    builder.add_node("broaden_search", make_broaden_search_node(runtime_deps))
-    builder.add_node("dispatch_analysis", make_dispatch_analysis_node())
-    builder.add_node("analyze_batch", make_analyze_batch_node(runtime_deps))
-    builder.add_node("aggregate_results", make_aggregate_results_node(runtime_deps))
-    builder.add_node("generate_brief", make_generate_brief_node(runtime_deps))
-    builder.add_node("validate_brief", make_validate_brief_node())
+    builder.add_node("assess_request", partial(assess_request, deps=runtime_deps))
+    builder.add_node("clarify_request", clarify_request)
+    builder.add_node("plan_search", partial(plan_search, deps=runtime_deps))
+    builder.add_node("optional_plan_approval", partial(optional_plan_approval, deps=runtime_deps))
+    builder.add_node("fetch_agent", partial(fetch_agent, deps=runtime_deps))
+    builder.add_node("execute_tools", partial(execute_tools, deps=runtime_deps))
+    builder.add_node("process_postings", partial(process_postings, deps=runtime_deps))
+    builder.add_node("broaden_search", partial(broaden_search, deps=runtime_deps))
+    builder.add_node("analyze_batch", partial(analyze_batch, deps=runtime_deps))
+    builder.add_node("aggregate_results", partial(aggregate_results, deps=runtime_deps))
+    builder.add_node("generate_brief", partial(generate_brief, deps=runtime_deps))
+    builder.add_node("validate_brief", validate_brief)
 
-    builder.add_edge(START, "intake")
-    builder.add_edge("intake", "assess_request")
+    builder.add_edge(START, "assess_request")
     builder.add_conditional_edges(
         "assess_request",
         route_after_assess_request,
@@ -225,22 +230,13 @@ def build_scout_graph(
     )
     builder.add_edge("execute_tools", "fetch_agent")
 
-    builder.add_edge("process_postings", "assess_posting_count")
     builder.add_conditional_edges(
-        "assess_posting_count",
-        partial(route_after_assess_posting_count, settings=runtime_deps.settings),
-        {
-            "broaden_search": "broaden_search",
-            "dispatch_analysis": "dispatch_analysis",
-        },
+        "process_postings",
+        partial(route_after_process_postings, settings=runtime_deps.settings),
+        ["broaden_search", "analyze_batch", "aggregate_results"],
     )
     builder.add_edge("broaden_search", "fetch_agent")
 
-    builder.add_conditional_edges(
-        "dispatch_analysis",
-        partial(route_dispatch_analysis, settings=runtime_deps.settings),
-        ["analyze_batch", "aggregate_results"],
-    )
     builder.add_edge("analyze_batch", "aggregate_results")
     builder.add_edge("aggregate_results", "generate_brief")
     builder.add_edge("generate_brief", "validate_brief")

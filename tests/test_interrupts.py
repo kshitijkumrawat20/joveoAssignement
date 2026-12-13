@@ -184,7 +184,7 @@ def test_fastapi_v1_endpoints_and_invalid_resume_conflict() -> None:
     client = TestClient(fastapi_app)
 
     assert client.get("/health").status_code == 200
-    assert "intake" in client.get("/api/v1/graph").json()["mermaid"]
+    assert "assess_request" in client.get("/api/v1/graph").json()["mermaid"]
 
     start_resp = client.post("/api/v1/runs", json={"request": "Engineer, Texas"})
     assert start_resp.status_code == 200

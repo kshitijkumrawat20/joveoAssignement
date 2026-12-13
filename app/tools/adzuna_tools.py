@@ -341,7 +341,11 @@ class AdzunaClient:
         return _error_attempt(last_error or "Unknown Adzuna API error.")
 
 
-def build_search_jobs_tool(client: AdzunaClient):
+def build_search_jobs_tool(
+    client: AdzunaClient,
+    *,
+    default_filters: dict[str, Any] | None = None,
+):
     """Build a LangChain @tool bound to an AdzunaClient instance."""
 
     @tool(response_format="content_and_artifact")
@@ -360,6 +364,7 @@ def build_search_jobs_tool(client: AdzunaClient):
                 country=country,
                 page=page,
                 max_days_old=max_days_old,
+                filters=default_filters,
             )
         except (AdzunaAuthError, AdzunaRequestError) as exc:
             error_msg = _redact_secrets(str(exc), client.settings)

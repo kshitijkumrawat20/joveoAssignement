@@ -112,7 +112,6 @@ class Settings(BaseSettings):
 
     # Backend logging
     log_level: str = Field(default="INFO")
-    log_format: str = Field(default="text")
 
     model_config = SettingsConfigDict(
         env_file=".env",

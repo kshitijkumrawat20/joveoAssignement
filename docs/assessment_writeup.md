@@ -2,30 +2,29 @@
 
 ## 1. Architecture and Design Rationale
 
-TalentScout AI is structured as a modular FastAPI + LangGraph application (`app/`) centered around an explicit 15-node `StateGraph` (`app/agents/scout_agent.py`) separating LLM semantic tasks from deterministic market calculations:
+TalentScout AI is structured as a modular FastAPI + LangGraph application (`app/`) built around an explicit 12-node `StateGraph` (`app/agents/scout_agent.py`) that separates LLM semantic work from deterministic market calculations:
 
-- **Intake & Ambiguity Gate**: `intake` and `assess_request` extract structured hiring parameters (`IntakeAssessment`) and halt execution at `clarify_request` before any external job search occurs if discipline or actionable location is missing.
-- **Bounded Tool Execution**: `fetch_agent` binds the typed `@tool` `search_jobs` (`app/tools/adzuna_tools.py`), while `execute_tools` enforces `MAX_TOOL_CALLS`, separates full job payloads into `ScoutState["raw_postings"]`, and returns compact summaries in `ToolMessage.content`.
-- **Map-Reduce Evidence Extraction**: `dispatch_analysis` shards deduplicated relevant postings into size- and character-bounded chunks via LangGraph `Send` (`analyze_batch`), guarded by a concurrency semaphore and untrusted-data delimiters.
-- **Deterministic Source of Truth**: Deduplication and demand/confidence/outlook aggregation (`app/services/market_analysis.py`), compensation percentiles (`app/utils/salary.py`), and skill frequency counts (`app/utils/skills.py`) run purely in Python. `app/services/report_service.py` verifies `posting_id` references, confidence tags, and salary bounds against computed statistics.
+- **Intake & Ambiguity Gate**: `assess_request` extracts structured hiring fields (`IntakeAssessment`) and routes ambiguous requests to `clarify_request` before any jobs API call occurs.
+- **Bounded Tool Calling & Broadening**: `fetch_agent` binds the typed `@tool` `search_jobs` (`app/tools/adzuna_tools.py`); `execute_tools` validates arguments against confirmed constraints (country, location, recency window, discipline, seniority), enforces `MAX_TOOL_CALLS`, and stores full postings in `ScoutState["raw_postings"]` while keeping `ToolMessage.content` compact. `process_postings` deduplicates/filters and routes to `broaden_search` (max 2 retries, tracking `round_raw_baseline` per round) when relevant volume is below `MIN_RELEVANT_POSTINGS`.
+- **Map-Reduce & Deterministic Source of Truth**: `process_postings` fans out size- and character-bounded batches to `analyze_batch` via LangGraph `Send` (guarded by a concurrency semaphore and prompt-injection delimiters). Python computes pooled salary quartiles (`app/utils/salary.py`), skill frequencies (`app/utils/skills.py`), confidence tags, and proxy outlook (`app/services/market_analysis.py`), while `app/services/report_service.py` validates evidence IDs and numbers before emitting JSON and Markdown.
 
 ## 2. Human-in-the-Loop and Resume Behavior
 
-Both HITL checkpoints use LangGraph `interrupt()` and `Command(resume=...)` over `InMemorySaver` checkpoints managed by `ScoutService` (`app/services/scout_service.py`):
+Both pauses use LangGraph `interrupt()` and `Command(resume=...)` backed by `InMemorySaver`:
 
-1. **Mandatory Clarification (`clarify_request`)**: Triggered only when critical search fields are genuinely ambiguous (e.g. `"Engineer, Texas"`), bounded by `MAX_CLARIFICATION_ROUNDS` (default 2) so vague answers exit cleanly into `needs_input` rather than looping or inventing constraints.
-2. **Optional Search Plan Approval (`optional_plan_approval`)**: Disabled by default (`ENABLE_PLAN_APPROVAL=false`) and toggleable per run or via `InMemoryStore` user preferences; users can approve, edit titles/targets, or cancel before any API call.
+1. **Mandatory Clarification (`clarify_request`)**: Fires only when critical search inputs are missing/generic (e.g. `"Engineer, Texas"`), bounded by `MAX_CLARIFICATION_ROUNDS` (default 2) so repeated vague answers exit into `needs_input` without looping or inventing constraints.
+2. **Optional Plan Approval (`optional_plan_approval`)**: Disabled by default (`ENABLE_PLAN_APPROVAL=false`) and toggleable per run or via `InMemoryStore` user preferences; users can approve, edit titles/targets, or cancel prior to fetching.
 
-`ScoutService` protects each `thread_id` with a non-blocking lock, returning HTTP `409` on conflicting resumes.
+`ScoutService` (`app/services/scout_service.py`) protects each `thread_id` with a non-blocking lock, returning HTTP `409` on conflicting resumes.
 
 ## 3. Failure Modes and Honest Limitations
 
-- **API and LLM Faults**: `AdzunaClient` retries HTTP 429 (`Retry-After`) and 5xx/timeouts with bounded backoff, fails fast on 401/403, redacts credentials from logs/errors (`app/logging_config.py`), and preserves partial coverage. Failed `analyze_batch` chunks are recorded in `RunNotes` and downgrade confidence.
-- **Data & Supply Blindness**: Adzuna reflects posted employer demand rather than candidate supply or time-to-hire; hiring outlook is explicitly labeled directional and posting-side only.
-- **Process-Scoped Persistence & Auth**: `InMemorySaver` and `InMemoryStore` reset on restart, and live Adzuna/Gemini sample capture awaits real credentials in `.env`.
+- **API & LLM Faults**: `AdzunaClient` retries HTTP 429 (`Retry-After`), 5xx, and timeouts with backoff, fails fast on 401/403, redacts secrets from logs (`app/logging_config.py`), and preserves partial results. Failed batches are recorded in `RunNotes` and lower confidence rather than being hidden.
+- **Supply Blindness & FX Scope**: Adzuna postings measure advertised employer demand rather than candidate supply or time-to-hire; hiring outlook is strictly directional, and unconfigured foreign currencies are excluded and disclosed.
+- **Process-Scoped State**: `InMemorySaver` and `InMemoryStore` reset on restart, and live sample capture awaits configured API keys in `.env`.
 
 ## 4. Next Steps with Additional Time
 
-1. Swap `InMemorySaver`/`InMemoryStore` for PostgreSQL-backed checkpointer/store (`langgraph-checkpoint-postgres`) and add API auth/rate-limiting.
-2. Add a verified FX rate source with timestamped caching for multi-currency briefs.
-3. Stream live `graph.stream(..., version="v2")` stage events to the Streamlit UI over SSE.
+1. Replace `InMemorySaver`/`InMemoryStore` with PostgreSQL persistence (`langgraph-checkpoint-postgres`) and add FastAPI authentication/rate limiting.
+2. Integrate a timestamped FX rate cache for multi-currency briefs.
+3. Stream `graph.stream(..., version="v2")` events over SSE so Streamlit shows live node progress during long fetches.
