@@ -101,6 +101,10 @@ def main() -> int:
         raise RuntimeError(f"Expected awaiting_clarification, got {paused.status}")
     view2 = svc.resume_run(paused.thread_id, {"answers": req2["documented_answers"]})
     _write_sample_bundle(base / "ambiguous_request", view2, req2)
+    if settings.langsmith_tracing:
+        from langsmith import Client
+
+        Client().flush()
     print("Captured live sample runs to samples/clear_request and samples/ambiguous_request.")
     return 0
 

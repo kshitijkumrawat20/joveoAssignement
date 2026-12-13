@@ -89,6 +89,8 @@ docker compose up --build
 | `BATCH_SIZE` / `MAX_BATCH_CONCURRENCY` | `40` / `3` | Parallel `Send` batch size and concurrency cap |
 | `ENABLE_PLAN_APPROVAL` | `false` | Optional second HITL interrupt on search plan |
 | `FX_RATES_JSON` | `{}` | Optional explicit FX rates (`{"GBP_USD": 1.27}`) |
+| `LANGSMITH_TRACING` / `LANGSMITH_ENDPOINT` | `false` / `https://api.smith.langchain.com` | Optional LangSmith tracing toggle and API endpoint |
+| `LANGSMITH_AGENT_ID` / `LANGSMITH_AGENT_ENVIRONMENT` | — / `local` | LangSmith agent-based addressing (`talent-scount-agent`, `local`) |
 | `LOG_LEVEL` | `INFO` | Backend logging verbosity |
 
 ### API Endpoints (`/api/v1`)

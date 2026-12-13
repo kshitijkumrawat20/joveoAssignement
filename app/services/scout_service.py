@@ -39,6 +39,7 @@ class ScoutService:
         settings: Settings | None = None,
     ) -> None:
         self.settings = settings or (deps.settings if deps else get_settings())
+        self.settings.configure_langsmith()
         setup_logging(self.settings)
         self.checkpointer = InMemorySaver()
         self.store = InMemoryStore()
@@ -109,6 +110,31 @@ class ScoutService:
             needs_input_reason=values.get("needs_input_reason"),
         )
 
+    def _build_run_config(
+        self,
+        *,
+        thread_id: str,
+        user_id: str,
+        run_name: str,
+        plan_approval: bool | None = None,
+    ) -> dict[str, Any]:
+        """Build LangGraph RunnableConfig carrying thread_id and non-sensitive LangSmith metadata."""
+        metadata: dict[str, Any] = {
+            "thread_id": thread_id,
+            "user_id": user_id,
+            "llm_provider": self.settings.llm_provider,
+            "llm_model": self.settings.llm_model,
+            "environment": self.settings.langsmith_agent_environment,
+        }
+        if plan_approval is not None:
+            metadata["enable_plan_approval"] = plan_approval
+        return {
+            "configurable": {"thread_id": thread_id},
+            "run_name": run_name,
+            "metadata": metadata,
+            "tags": ["talentscout-ai", f"env:{self.settings.langsmith_agent_environment}"],
+        }
+
     def start_run(
         self,
         *,
@@ -162,7 +188,12 @@ class ScoutService:
                 "current_stage": "understanding_request",
                 "status": "running",
             }
-            config = {"configurable": {"thread_id": tid}}
+            config = self._build_run_config(
+                thread_id=tid,
+                user_id=user_id,
+                run_name="talentscout.start_run",
+                plan_approval=plan_approval,
+            )
             result = self.graph.invoke(initial_state, config=config)
             snapshot = self.graph.get_state(config)
             pending = self._extract_interrupt(snapshot, result)
@@ -222,7 +253,13 @@ class ScoutService:
                 thread_id,
                 pending.get("type"),
             )
-            result = self.graph.invoke(Command(resume=resume_payload), config=config)
+            resume_config = self._build_run_config(
+                thread_id=thread_id,
+                user_id=str(snapshot.values.get("user_id") or "default"),
+                run_name=f"talentscout.resume.{pending.get('type', 'interrupt')}",
+                plan_approval=snapshot.values.get("enable_plan_approval"),
+            )
+            result = self.graph.invoke(Command(resume=resume_payload), config=resume_config)
             updated_snapshot = self.graph.get_state(config)
             next_pending = self._extract_interrupt(updated_snapshot, result)
             view = self._build_view(thread_id, dict(updated_snapshot.values), next_pending)

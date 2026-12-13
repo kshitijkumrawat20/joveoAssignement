@@ -92,3 +92,50 @@ def test_backend_emits_api_service_node_and_adzuna_logs(caplog) -> None:
     assert any("Node assess_request:" in m for m in messages)
     assert any("Adzuna search request:" in m for m in messages)
     assert any("Node validate_brief: passed" in m for m in messages)
+
+
+def test_configure_langsmith_agent_addressing_and_run_metadata(monkeypatch) -> None:
+    from langsmith.address import resolve_destination
+
+    # Ensure stale project env vars are cleared when agent addressing is active
+    monkeypatch.setenv("LANGSMITH_PROJECT", "legacy-project")
+    monkeypatch.setenv("LANGCHAIN_PROJECT", "legacy-lc-project")
+    for key in (
+        "LANGSMITH_TRACING",
+        "LANGSMITH_AGENT_ID",
+        "LANGSMITH_AGENT_ENVIRONMENT",
+        "LANGSMITH_ENDPOINT",
+        "LANGSMITH_API_KEY",
+    ):
+        monkeypatch.setenv(key, "")
+
+    settings = make_test_settings(
+        langsmith_tracing=True,
+        langsmith_api_key="ls-test-key",
+        langsmith_endpoint="https://api.smith.langchain.com",
+        langsmith_agent_id="talent-scount-agent",
+        langsmith_agent_environment="local",
+        langsmith_project="legacy-project",
+    )
+    settings.configure_langsmith()
+
+    proj, addr = resolve_destination()
+    assert proj is None
+    assert addr == {"kind": "AGENT", "id": "talent-scount-agent", "environment": "LOCAL"}
+
+    # Reset tracing before building ScoutService in offline tests so no background exporter runs
+    monkeypatch.setenv("LANGSMITH_TRACING", "false")
+    offline_settings = make_test_settings(langsmith_agent_environment="local")
+    svc = ScoutService(deps=GraphDeps(settings=offline_settings, chat_model=FakeChatModel()))
+    cfg = svc._build_run_config(
+        thread_id="thread-abc",
+        user_id="csm-1",
+        run_name="talentscout.start_run",
+        plan_approval=False,
+    )
+    assert cfg["configurable"]["thread_id"] == "thread-abc"
+    assert cfg["metadata"]["thread_id"] == "thread-abc"
+    assert cfg["metadata"]["environment"] == "local"
+    assert cfg["run_name"] == "talentscout.start_run"
+    assert "env:local" in cfg["tags"]
+    assert "ls-test-key" not in str(cfg)

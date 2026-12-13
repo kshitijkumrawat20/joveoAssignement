@@ -108,7 +108,11 @@ class Settings(BaseSettings):
     # Optional LangSmith tracing
     langsmith_tracing: bool = Field(default=False)
     langsmith_api_key: SecretStr | None = Field(default=None)
-    langsmith_project: str = Field(default="talentscout-ai")
+    langsmith_endpoint: str = Field(default="https://api.smith.langchain.com")
+    langsmith_agent_id: str | None = Field(default=None)
+    langsmith_agent_environment: str = Field(default="local")
+    langsmith_workspace_id: str | None = Field(default=None)
+    langsmith_project: str | None = Field(default=None)
 
     # Backend logging
     log_level: str = Field(default="INFO")
@@ -135,10 +139,24 @@ class Settings(BaseSettings):
 
     def configure_langsmith(self) -> None:
         """Apply LangSmith tracing environment variables only when explicitly enabled."""
-        if self.langsmith_tracing and self.langsmith_api_key:
-            os.environ.setdefault("LANGSMITH_TRACING", "true")
-            os.environ.setdefault("LANGSMITH_API_KEY", self.langsmith_api_key.get_secret_value())
-            os.environ.setdefault("LANGSMITH_PROJECT", self.langsmith_project)
+        if not (self.langsmith_tracing and self.langsmith_api_key):
+            return
+        os.environ["LANGSMITH_TRACING"] = "true"
+        os.environ["LANGSMITH_API_KEY"] = self.langsmith_api_key.get_secret_value()
+        os.environ["LANGSMITH_ENDPOINT"] = self.langsmith_endpoint.strip()
+        if self.langsmith_workspace_id:
+            os.environ["LANGSMITH_WORKSPACE_ID"] = self.langsmith_workspace_id.strip()
+
+        if self.langsmith_agent_id:
+            os.environ["LANGSMITH_AGENT_ID"] = self.langsmith_agent_id.strip()
+            os.environ["LANGSMITH_AGENT_ENVIRONMENT"] = (
+                self.langsmith_agent_environment.strip() or "local"
+            )
+            # Agent addressing cannot be combined with legacy project env vars.
+            for legacy_key in ("LANGSMITH_PROJECT", "LANGCHAIN_PROJECT", "LANGCHAIN_SESSION"):
+                os.environ.pop(legacy_key, None)
+        elif self.langsmith_project:
+            os.environ["LANGSMITH_PROJECT"] = self.langsmith_project.strip()
 
 
 @lru_cache

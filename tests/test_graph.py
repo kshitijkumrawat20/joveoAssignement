@@ -289,7 +289,10 @@ def test_graph_image_saved_once_when_missing_and_skipped_when_present(
             calls["n"] += 1
             return b"\x89PNG\r\n\x1a\nfake-png"
 
-    compiled = build_scout_graph(save_image_if_missing=False)
+    compiled = build_scout_graph(
+        deps=GraphDeps(settings=make_test_settings()),
+        save_image_if_missing=False,
+    )
     monkeypatch.setattr(compiled, "get_graph", lambda: FakeDrawableGraph())
 
     from app.agents.scout_agent import save_graph_image_if_missing

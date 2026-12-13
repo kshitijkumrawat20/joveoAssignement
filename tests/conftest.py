@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import httpx
+import pytest
 from langchain_core.messages import AIMessage, BaseMessage
 
 from app.config import Settings
@@ -291,6 +292,7 @@ def make_test_settings(**overrides: Any) -> Settings:
         "batch_size": 40,
         "max_batch_concurrency": 3,
         "enable_plan_approval": False,
+        "langsmith_tracing": False,
     }
     defaults.update(overrides)
     return Settings(**defaults)
@@ -333,3 +335,13 @@ def make_mock_adzuna_client(settings: Settings, handler: Any) -> AdzunaClient:
     return AdzunaClient(
         settings, http_client=httpx.Client(transport=transport), sleep_fn=lambda _: None
     )
+
+
+@pytest.fixture(autouse=True)
+def _disable_langsmith_for_offline_tests(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Prevent offline unit tests from exporting mock traces to LangSmith."""
+    if request.node.get_closest_marker("live") is None:
+        monkeypatch.setenv("LANGSMITH_TRACING", "false")
+        monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
