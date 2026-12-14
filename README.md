@@ -11,47 +11,15 @@ TalentScout AI turns natural-language hiring requests into evidence-backed talen
 5. **Parallel Batch Analysis & Aggregation (`analyze_batch` via `Send` → `aggregate_results`)**: Extracts skills/relevance in bounded parallel chunks, then computes demand, pooled compensation quartiles, skill frequencies, heuristic confidence tags, and a directional posting-side `HiringOutlook`.
 6. **Brief Generation & Validation (`generate_brief` → `validate_brief`)**: Produces JSON and Markdown from one validated `MarketBrief` model, verifying `posting_id` evidence and computed stats with bounded retry and deterministic fallback.
 
-## Compiled Graph Diagram
+## Agent Workflow & Compiled Graph
 
-Generated directly from `build_scout_graph().get_graph().draw_mermaid()`:
+Conceptual workflow alongside the actual compiled 12-node LangGraph `StateGraph` (`build_scout_graph()`):
 
-```mermaid
-graph TD;
-	__start__([__start__])
-	assess_request(assess_request)
-	clarify_request(clarify_request)
-	plan_search(plan_search)
-	optional_plan_approval(optional_plan_approval)
-	fetch_agent(fetch_agent)
-	execute_tools(execute_tools)
-	process_postings(process_postings)
-	broaden_search(broaden_search)
-	analyze_batch(analyze_batch)
-	aggregate_results(aggregate_results)
-	generate_brief(generate_brief)
-	validate_brief(validate_brief)
-	__end__([__end__])
-	__start__ --> assess_request;
-	assess_request -. needs_input .-> __end__;
-	assess_request -.-> clarify_request;
-	assess_request -.-> plan_search;
-	clarify_request --> assess_request;
-	plan_search --> optional_plan_approval;
-	optional_plan_approval -. cancelled .-> __end__;
-	optional_plan_approval -.-> fetch_agent;
-	fetch_agent -.-> execute_tools;
-	fetch_agent -.-> process_postings;
-	execute_tools --> fetch_agent;
-	process_postings -.-> broaden_search;
-	process_postings -.-> analyze_batch;
-	process_postings -.-> aggregate_results;
-	broaden_search --> fetch_agent;
-	analyze_batch --> aggregate_results;
-	aggregate_results --> generate_brief;
-	generate_brief --> validate_brief;
-	validate_brief -.-> __end__;
-	validate_brief -.-> generate_brief;
-```
+### Reference Workflow
+![TalentScout AI Agent Workflow](TalentScout%20AI%20Agent%20Workflow.png)
+
+### Compiled StateGraph (`scout_graph.png`)
+![Compiled TalentScout LangGraph StateGraph](scout_graph.png)
 
 ## Setup & Running (`uv`)
 

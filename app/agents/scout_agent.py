@@ -35,7 +35,7 @@ from app.schemas.agent_state import ScoutState
 from app.schemas.job import JobPosting
 
 logger = get_logger(__name__)
-DEFAULT_GRAPH_IMAGE_PATH = Path("docs/scout_graph.png")
+DEFAULT_GRAPH_IMAGE_PATH = Path("scout_graph.png")
 
 
 def route_after_assess_request(state: ScoutState) -> str:

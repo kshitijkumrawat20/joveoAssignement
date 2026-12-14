@@ -5,6 +5,7 @@
 TalentScout AI is structured as a modular FastAPI + LangGraph application (`app/`) built around an explicit 12-node `StateGraph` (`app/agents/scout_agent.py`) that separates LLM semantic work from deterministic market calculations:
 
 - **Intake & Ambiguity Gate**: `assess_request` extracts structured hiring fields (`IntakeAssessment`) and routes ambiguous requests to `clarify_request` before any jobs API call occurs.
+- **Typed State & Reducers (`ScoutState`)**: Uses `merge_postings` (keyed by `posting_id`) and `merge_batches` (keyed by `batch_id`) so parallel `Send` workers and broadening loops never drop updates or double-count records, while `@tool(response_format="content_and_artifact")` keeps full posting payloads in state and `ToolMessage.content` compact.
 - **Bounded Tool Calling & Broadening**: `fetch_agent` binds the typed `@tool` `search_jobs` (`app/tools/adzuna_tools.py`); `execute_tools` validates arguments against confirmed constraints (country, location, recency window, discipline, seniority), enforces `MAX_TOOL_CALLS`, and stores full postings in `ScoutState["raw_postings"]` while keeping `ToolMessage.content` compact. `process_postings` deduplicates/filters and routes to `broaden_search` (max 2 retries, tracking `round_raw_baseline` per round) when relevant volume is below `MIN_RELEVANT_POSTINGS`.
 - **Map-Reduce & Deterministic Source of Truth**: `process_postings` fans out size- and character-bounded batches to `analyze_batch` via LangGraph `Send` (guarded by a concurrency semaphore and prompt-injection delimiters). Python computes pooled salary quartiles (`app/utils/salary.py`), skill frequencies (`app/utils/skills.py`), confidence tags, and proxy outlook (`app/services/market_analysis.py`), while `app/services/report_service.py` validates evidence IDs and numbers before emitting JSON and Markdown.
 
@@ -22,6 +23,7 @@ Both pauses use LangGraph `interrupt()` and `Command(resume=...)` backed by `InM
 - **API & LLM Faults**: `AdzunaClient` retries HTTP 429 (`Retry-After`), 5xx, and timeouts with backoff, fails fast on 401/403, redacts secrets from logs (`app/logging_config.py`), and preserves partial results. Failed batches are recorded in `RunNotes` and lower confidence rather than being hidden.
 - **Supply Blindness & FX Scope**: Adzuna postings measure advertised employer demand rather than candidate supply or time-to-hire; hiring outlook is strictly directional, and unconfigured foreign currencies are excluded and disclosed.
 - **Process-Scoped State**: `InMemorySaver` and `InMemoryStore` reset on restart; genuine live sample outputs are committed under `samples/` (`Data Analyst, Bangalore` and `Engineer, Texas`).
+- **Snippet & Sample Fragility**: Adzuna returns ~500-character description snippets rather than full job pages, so skill recall is understated when requirements appear later in the listing, salaries without explicit period/currency are excluded, and niche/remote queries can still stay below `MIN_RELEVANT_POSTINGS` (`30`) after 2 broadening retries, keeping benchmarks directional.
 
 ## 4. Next Steps with Additional Time
 
